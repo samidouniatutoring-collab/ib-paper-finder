@@ -16,7 +16,7 @@
     "docx": "^9.16.0",
     "jszip": "^3.10.2",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^5.7.284",
+    "pdfjs-dist": "^6.5.438",
     "tesseract.js": "6.0.1"
   },
   "devDependencies": {

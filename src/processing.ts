@@ -120,7 +120,7 @@ async function processOne(file: InputFile, knownHashes: Set<string>, onStatus?: 
     if (ocr) onStatus?.(`${file.name}: ${tr("reading scanned page", "leyendo página escaneada")} ${i} / ${n}`);
   });
   const pageCount = doc.numPages;
-  await doc.destroy();
+  await doc.loadingTask.destroy();
   const analysis = await call<Analysis>({ type: "analyse", name: file.name, pages });
 
   const path = `${hash}.pdf`;
@@ -197,7 +197,7 @@ export async function reanalyse(p: Paper): Promise<number> {
   const bytes = await loadPaperBytes(p.storage_path);
   const doc = await openPdf(bytes);
   const pages = await extractPages(doc);
-  await doc.destroy();
+  await doc.loadingTask.destroy();
   const analysis = await call<Analysis>({
     type: "analyse",
     name: p.original_name,
@@ -217,7 +217,7 @@ export async function refreshSearchText(p: Paper): Promise<number> {
   const bytes = await loadPaperBytes(p.storage_path);
   const doc = await openPdf(bytes);
   const pages = await extractPages(doc);
-  await doc.destroy();
+  await doc.loadingTask.destroy();
   const analysis = await call<Analysis>({ type: "analyse", name: p.original_name, pages, override: { subject: p.subject as Detected["subject"], paperNumber: p.paper_number, kind: p.kind } });
   let n = 0;
   for (const q of analysis.questions) {
@@ -231,7 +231,7 @@ export async function refreshSearchText(p: Paper): Promise<number> {
 async function pageTexts(p: Paper): Promise<string[]> {
   const doc = await openPdf(await loadPaperBytes(p.storage_path));
   const pages = await extractPages(doc);
-  await doc.destroy();
+  await doc.loadingTask.destroy();
   return pages;
 }
 
@@ -276,7 +276,7 @@ export async function redetect(p: Paper): Promise<boolean> {
   const bytes = await loadPaperBytes(p.storage_path);
   const doc = await openPdf(bytes);
   const pages = await extractPages(doc);
-  await doc.destroy();
+  await doc.loadingTask.destroy();
   const a = await call<Analysis>({ type: "analyse", name: p.original_name, pages });
   const d = a.detected;
   // Scanned papers uploaded before OCR existed have no questions yet: split them now.
