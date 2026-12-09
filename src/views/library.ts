@@ -195,7 +195,7 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
     for (const p of list) byYear.set(String(p.year ?? "?"), [...(byYear.get(String(p.year ?? "?")) ?? []), p]);
     return h("details", { class: "card", open: list.length < 40 },
       h("summary", {}, h("strong", {}, s ? subjectName(s) : tr("Unknown subject", "Asignatura desconocida")), h("span", { class: "muted" }, ` · ${list.length}`),
-        s && isOwner() ? h("button", { class: "btn btn-small btn-ghost", onclick: (e: Event) => { e.preventDefault(); renameSubject(s); } }, tr("Rename", "Cambiar nombre")) : ""),
+        s && isOwner() && state.settings.subject_names ? h("button", { class: "btn btn-small btn-ghost", onclick: (e: Event) => { e.preventDefault(); renameSubject(s); } }, tr("Rename", "Cambiar nombre")) : ""),
       ...[...byYear.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([year, ps]) =>
         h("div", { class: "year" }, h("h3", {}, year),
           ...ps
@@ -284,7 +284,8 @@ function editPaper(p: Paper): void {
   const form = h("form", { method: "dialog", class: "stack" },
     h("h2", {}, tr("Edit details", "Editar datos")),
     h("p", { class: "small muted" }, p.original_name),
-    field(tr("Title (leave empty for the automatic one)", "Título (vacío = automático)"), h("input", { name: "title", type: "text", maxlength: 120, value: p.title ?? "", placeholder: `${subjectName(p.subject)} · ${paperDetails(p)}` })),
+    // Titles need the papers.title column (schema.sql); hidden until the database has it.
+    p.title === undefined ? "" : field(tr("Title (leave empty for the automatic one)", "Título (vacío = automático)"), h("input", { name: "title", type: "text", maxlength: 120, value: p.title ?? "", placeholder: `${subjectName(p.subject)} · ${paperDetails(p)}` })),
     field(tr("Subject", "Asignatura"), select("subject", SUBJECTS.map((s) => [s.id, subjectName(s.id)]), p.subject)),
     field(tr("Level", "Nivel"), select("level", [["HL", "HL"], ["SL", "SL"], ["HL/SL", "HL/SL"]], p.level)),
     field(tr("Year", "Año"), h("input", { name: "year", type: "number", min: 1990, max: 2100, value: p.year ?? "" })),
@@ -315,7 +316,7 @@ function editPaper(p: Paper): void {
         const v = (k: string) => (fd.get(k) as string) || null;
         const kind = v("kind") ?? "paper";
         const update = {
-          title: v("title")?.trim() || null,
+          ...(p.title === undefined ? {} : { title: v("title")?.trim() || null }),
           subject: v("subject"),
           level: v("level"),
           year: v("year") ? Number(v("year")) : null,
