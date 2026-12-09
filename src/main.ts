@@ -5,6 +5,7 @@ import { db, homeworkOnly, isOwner, state, type Profile, type Settings } from ".
 import { lang, setLang, tr } from "./i18n";
 import { clearOffline, getJson, initOffline, isNetworkError, offlineUser, setOfflineUser, withOffline } from "./offline";
 import { errorText, h } from "./ui";
+import { watchForUpdates } from "./update";
 import { fullPaperView } from "./views/full-paper";
 import { markingView } from "./views/marking";
 import { forgotView, loginView, newPasswordView, signupView, waitingView } from "./views/auth";
@@ -142,6 +143,7 @@ window.addEventListener("online", () => { offlineMode = false; updateOfflineBar(
 window.addEventListener("offline", updateOfflineBar);
 void initOffline().finally(() => void route());
 
+if (import.meta.env.PROD) watchForUpdates();
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => undefined);
 }

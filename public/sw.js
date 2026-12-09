@@ -21,7 +21,8 @@ self.addEventListener("fetch", (e) => {
   if (e.request.mode === "navigate") {
     // Network first so updates arrive at once; the saved page is used offline.
     e.respondWith(
-      fetch(e.request)
+      // "no-cache": always ask the server, even when the browser restores a window from its saved copy.
+      fetch(url.href.split("#")[0], { cache: "no-cache", credentials: "same-origin" })
         // Each page (Paper Finder, Transcriber) is saved under its own address.
         .then((r) => { if (r.ok) { const copy = r.clone(); const key = /\/(transcribe|stocks)\.html$/.test(url.pathname) ? url.href.split("#")[0].split("?")[0] : SHELL; caches.open(CACHE).then((c) => c.put(key, copy)); } return r; })
         .catch(async () => (await caches.match(url.href.split("#")[0].split("?")[0])) || (await caches.match(SHELL)) || new Response("<p style='font-family:system-ui;padding:2rem'>You're offline. Open IB Paper Finder once with a connection first.</p>", { headers: { "Content-Type": "text/html" } })),
