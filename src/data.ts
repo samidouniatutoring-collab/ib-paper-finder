@@ -1,5 +1,5 @@
 import { supabase } from "./config";
-import { bestMatch, sameExam, SUBJECTS } from "./lib/detect";
+import { bestMatch, caseStudyFor, sameExam, SUBJECTS } from "./lib/detect";
 import { lang } from "./i18n";
 import { withOffline } from "./offline";
 
@@ -121,7 +121,7 @@ export function paperTitle(p: Paper): string {
 
 /** File name for a download, e.g. "English Paper 1 - 2025 May TZ1 Paper 1 HL - Markscheme.pdf". */
 export function downloadName(p: Paper): string {
-  const kind = p.kind === "markscheme" ? " - Markscheme" : p.kind === "prerelease" ? " - Pre-release statement" : "";
+  const kind = p.kind === "markscheme" ? " - Markscheme" : p.kind === "prerelease" ? " - Case study" : "";
   const base = p.title?.trim() || `${subjectName(p.subject)} - ${paperDetails(p).replace(/ · /g, " ")}`;
   return `${(base + kind).replace(/HL\/SL/g, "HL SL").replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim()}.pdf`;
 }
@@ -191,17 +191,17 @@ async function loadSameExam(p: Paper, kind: Paper["kind"]): Promise<Paper[]> {
 }
 
 /** The markscheme of a paper: its own level first, then a shared HL/SL one. */
-export async function findMarkscheme(p: Paper, kind: Paper["kind"] = "markscheme"): Promise<Paper | null> {
-  return bestMatch(p, await loadSameExam(p, kind));
+export async function findMarkscheme(p: Paper): Promise<Paper | null> {
+  return bestMatch(p, await loadSameExam(p, "markscheme"));
 }
 
 /** The papers a markscheme belongs to (a shared HL/SL markscheme can have both an HL and an SL paper). */
 export const findPapersFor = (ms: Paper) => loadSameExam(ms, "paper");
 
-/** The pre-release statement of a Paper 1 (same subject, level, year, session, timezone). */
+/** The case study (pre-release statement) of a Paper 1. */
 export function findPrerelease(p: Paper): Promise<Paper | null> {
   if (p.kind !== "paper" || p.paper_number !== 1) return Promise.resolve(null);
-  return withOffline(`prerelease:${p.id}`, () => findMarkscheme(p, "prerelease"));
+  return withOffline(`prerelease:${p.id}`, async () => caseStudyFor(p, await loadPrereleases(p.subject ?? "")));
 }
 
 /** All pre-release statements of a subject (for linking many Paper 1 questions at once). */

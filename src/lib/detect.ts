@@ -129,7 +129,9 @@ function detectKind(s: string, strict = false): Kind {
 // because the Paper 1 exam itself can mention the pre-release statement in its instructions.
 const PRERELEASE = /\b(pre ?release(d)?( statement)?|pre ?seen)\b/;
 function isPrerelease(s: string, strict = false): boolean {
-  return PRERELEASE.test(strict ? s.slice(0, 300) : s);
+  if (!strict) return PRERELEASE.test(s) || /\bcase study\b/.test(s); // file name
+  const title = s.slice(0, 300).split(/\binstructions (?:to|for) (?:candidates|students)\b/)[0];
+  return PRERELEASE.test(title);
 }
 
 /**
@@ -260,4 +262,17 @@ export function sameExam(a: ExamDetails, b: ExamDetails): boolean {
 export function bestMatch<T extends ExamDetails>(p: ExamDetails, files: T[]): T | null {
   const fits = files.filter((f) => sameExam(p, f));
   return fits.find((f) => f.level === p.level) ?? fits[0] ?? null;
+}
+
+/**
+ * The case study (pre-release statement) of a Paper 1. Like sameExam, but a case study with no timezone printed was
+ * given to every timezone of that session. The same rule is in schema.sql: same_exam().
+ */
+export function caseStudyFor<T extends ExamDetails>(p: ExamDetails, caseStudies: T[]): T | null {
+  if (p.paper_number !== 1) return null;
+  const zone = (x: ExamDetails) => x.timezone ?? "TZ0";
+  const fits = caseStudies.filter((c) =>
+    (zone(c) === zone(p) || zone(c) === "TZ0" || zone(p) === "TZ0") &&
+    sameExam(p, { ...c, timezone: p.timezone, paper_number: 1, paper_part: p.paper_part }));
+  return bestMatch(p, fits) ?? fits.find((c) => c.level === p.level) ?? fits[0] ?? null;
 }

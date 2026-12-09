@@ -29,7 +29,7 @@ export async function paperView(root: HTMLElement, id: string): Promise<void> {
     h("div", { class: "row paper-top" },
       h("a", { href: "#/library" }, `← ${tr("Library", "Biblioteca")}`),
       isOwner() ? downloadButton(p) : ""),
-    h("h1", {}, `${paperTitle(p)}${p.kind === "markscheme" ? " · " + tr("Markscheme", "Esquema") : p.kind === "prerelease" ? " · " + tr("Pre-release statement", "Declaración de pre-publicación") : ""}`),
+    h("h1", {}, `${paperTitle(p)}${p.kind === "markscheme" ? " · " + tr("Markscheme", "Esquema") : p.kind === "prerelease" ? " · " + tr("Case study", "Caso de estudio") : ""}`),
     p.title?.trim() ? h("p", { class: "muted" }, paperDetails(p)) : "",
     badge,
     pages,
@@ -92,7 +92,7 @@ export async function questionView(root: HTMLElement, id: string): Promise<void>
 /** Link to the pre-release statement of a Paper 1 question. */
 export function prereleaseButton(pre: Paper): HTMLElement {
   return h("p", {}, h("a", { class: "btn btn-small btn-secondary", href: `#/paper/${pre.id}`, target: "_blank", rel: "noopener" },
-    tr("Open pre-release statement", "Abrir declaración de pre-publicación")));
+    tr("Open case study", "Abrir caso de estudio")));
 }
 
 /** Owner: correct which markscheme pages belong to this question. */

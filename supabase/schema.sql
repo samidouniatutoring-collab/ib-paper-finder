@@ -473,7 +473,9 @@ language sql stable set search_path = public as $$
     and (hp.level is not distinct from f.level
       or (f.kind <> 'paper' and hp.level is not null and f.level is not null and 'HL/SL' in (hp.level, f.level)))
     and hp.year is not distinct from f.year and hp.session is not distinct from f.session
-    and coalesce(hp.timezone, 'TZ0') = coalesce(f.timezone, 'TZ0')
+    -- A case study (pre-release) with no timezone was given to every timezone of that session.
+    and (coalesce(hp.timezone, 'TZ0') = coalesce(f.timezone, 'TZ0')
+      or (f.kind = 'prerelease' and 'TZ0' in (coalesce(hp.timezone, 'TZ0'), coalesce(f.timezone, 'TZ0'))))
     and hp.paper_number is not distinct from f.paper_number
     and hp.paper_part is not distinct from f.paper_part;
 $$;

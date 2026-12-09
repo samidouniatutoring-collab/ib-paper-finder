@@ -1,7 +1,7 @@
 import { withOffline } from "../offline";
 import { db, fetchAll, isOwner, loadPapers, officialSubjectName, paperDetails, paperLabel, state, subjectName, type Paper } from "../data";
 import { tr } from "../i18n";
-import { bestMatch, examKey, sameExam, SUBJECTS } from "../lib/detect";
+import { bestMatch, caseStudyFor, examKey, sameExam, SUBJECTS } from "../lib/detect";
 import { couldMatch, findDuplicates } from "../lib/duplicates";
 import { expandFiles, linkMarkscheme, processFiles, reanalyse, redetect, refreshSearchText, type FileResult } from "../processing";
 import { groupByPaper } from "../lib/courses";
@@ -183,9 +183,14 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
     if (p.kind === "markscheme") ms.set(k, [...(ms.get(k) ?? []), p]);
     else if (p.kind === "paper") exams.set(k, [...(exams.get(k) ?? []), p]);
   }
+  // Case studies sit next to their Paper 1 (one can belong to several timezones), so they get no row of their own.
+  const caseStudies = papers.filter((p) => p.kind === "prerelease");
+  const caseOf = (p: Paper) => (p.kind === "paper" ? caseStudyFor(p, caseStudies.filter((c) => c.subject === p.subject)) : null);
+  const usedCases = new Set(papers.map((p) => caseOf(p)?.id).filter(Boolean));
   const bySubject = new Map<string, Paper[]>();
   for (const p of papers) {
     if (p.kind === "markscheme" && exams.get(examKey(p))?.some((x) => sameExam(x, p))) continue;
+    if (usedCases.has(p.id)) continue;
     const s = p.subject ?? "";
     bySubject.set(s, [...(bySubject.get(s) ?? []), p]);
   }
@@ -214,6 +219,8 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
   function flagsOf(p: Paper): string[] {
     return [
       p.kind === "markscheme" ? tr("Markscheme without paper", "Esquema sin examen") : "",
+      // Only Business Paper 1 comes with a case study.
+      p.kind === "paper" && p.subject === "business" && p.paper_number === 1 && !caseOf(p) ? tr("No case study", "Sin caso de estudio") : "",
       p.kind === "paper" && !matchOf(p) ? tr("No markscheme", "Sin esquema") : "",
       dupes.has(p.id) ? `${tr("Duplicate of", "Duplicado de")} ${dupes.get(p.id)!.original_name.split("/").pop()}` : "",
       p.needs_review ? tr("Check details", "Revisar datos") : "",
@@ -227,7 +234,7 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
           ...ps
             .sort((a, b) => (a.session ?? "").localeCompare(b.session ?? "") || (a.timezone ?? "").localeCompare(b.timezone ?? ""))
             .map((p) => {
-              const row = paperRow(p, matchOf(p), flagsOf(p), p.kind === "prerelease");
+              const row = paperRow(p, caseOf(p), matchOf(p), flagsOf(p), p.kind === "prerelease");
               if (dupes.has(p.id)) {
                 row.append(h("button", { class: "btn btn-small btn-danger", onclick: async () => {
                   if (!confirm(tr("Delete this copy? The other copy stays.", "¿Eliminar esta copia? La otra se queda."))) return;
@@ -242,18 +249,20 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
   }
 }
 
-function paperRow(p: Paper, ms: Paper | null, flags: string[], prerelease = false): HTMLElement {
+function paperRow(p: Paper, study: Paper | null, ms: Paper | null, flags: string[], prerelease = false): HTMLElement {
   const row = h("div", { class: "paper-row" },
     h("div", {},
       h("a", { href: `#/paper/${p.id}` }, paperLabel(p)),
+      study ? h("a", { class: "ms-link", href: `#/paper/${study.id}` }, tr("Case study", "Caso de estudio")) : "",
       ms ? h("a", { class: "ms-link", href: `#/paper/${ms.id}` }, tr("Markscheme", "Esquema")) : "",
-      prerelease ? h("span", { class: "badge" }, tr("Pre-release", "Pre-publicación")) : "",
+      prerelease ? h("span", { class: "badge" }, tr("Case study without paper", "Caso de estudio sin examen")) : "",
       ...flags.map((f) => h("span", { class: "badge badge-warn" }, f)),
       p.title?.trim() ? h("div", { class: "small muted" }, paperDetails(p)) : "",
       isOwner() ? h("div", { class: "small muted" }, p.original_name) : "",
     ),
     isOwner() ? h("div", { class: "row" },
       h("button", { class: "btn btn-small btn-secondary", onclick: () => editPaper(p) }, tr("Edit", "Editar")),
+      study ? h("button", { class: "btn btn-small btn-secondary", onclick: () => editPaper(study) }, tr("Edit case study", "Editar caso")) : "",
       ms ? h("button", { class: "btn btn-small btn-secondary", onclick: () => editPaper(ms) }, tr("Edit markscheme", "Editar esquema")) : "",
     ) : "",
   );
@@ -309,7 +318,7 @@ function editPaper(p: Paper): void {
     field(tr("Session", "Convocatoria"), select("session", [["May", tr("May", "Mayo")], ["November", tr("November", "Noviembre")], ["Specimen", tr("Specimen", "Modelo (specimen)")]], p.session)),
     field(tr("Timezone", "Zona horaria"), select("timezone", [["TZ0", "TZ0"], ["TZ1", "TZ1"], ["TZ2", "TZ2"], ["TZ3", "TZ3"]], p.timezone)),
     field(tr("Paper number", "Número de prueba"), select("paper", [["1", "1"], ["1A", "1A"], ["1B", "1B"], ["2", "2"], ["3", "3"]], p.paper_number ? `${p.paper_number}${p.paper_part ?? ""}` : null)),
-    field(tr("Type", "Tipo"), select("kind", [["paper", tr("Paper", "Examen")], ["markscheme", tr("Markscheme", "Esquema")], ["prerelease", tr("Pre-release statement", "Declaración de pre-publicación")]], p.kind)),
+    field(tr("Type", "Tipo"), select("kind", [["paper", tr("Paper", "Examen")], ["markscheme", tr("Markscheme", "Esquema")], ["prerelease", tr("Case study (pre-release)", "Caso de estudio (pre-publicación)")]], p.kind)),
     h("label", { class: "check" }, h("input", { type: "checkbox", name: "reanalyse" }), tr("Re-split and re-tag questions now (replaces manual tags)", "Volver a dividir y etiquetar ahora (sustituye las etiquetas manuales)")),
     h("div", { class: "row" },
       h("button", { class: "btn", value: "save" }, tr("Save", "Guardar")),
