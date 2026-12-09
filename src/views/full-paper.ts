@@ -1,7 +1,7 @@
 // Full-paper practice: the whole paper with the official exam time, then the whole markscheme and a score out of the total.
 import { db, findMarkscheme, findPrerelease, loadPaper, paperTitle } from "../data";
 import { tr } from "../i18n";
-import { COURSES } from "../lib/courses";
+import { COURSES, expectsMarkscheme } from "../lib/courses";
 import type { SubjectId } from "../lib/detect";
 import { formatClock } from "../lib/practice";
 import { loadPaperDoc } from "../pdf";
@@ -56,7 +56,7 @@ export async function fullPaperView(root: HTMLElement, id: string): Promise<void
     clearInterval(timer);
     showMs.disabled = true;
     if (!ms) {
-      msBox.replaceChildren(h("p", { class: "muted" }, tr("This paper has no markscheme in the library yet.", "Este examen aún no tiene esquema en la biblioteca.")));
+      msBox.replaceChildren(h("p", { class: "muted" }, expectsMarkscheme(p) ? tr("This paper has no markscheme in the library yet.", "Este examen aún no tiene esquema en la biblioteca.") : tr("This paper has no markscheme.", "Este examen no tiene esquema.")));
       return;
     }
     msBox.replaceChildren(spinner(tr("Opening markscheme…", "Abriendo esquema…")));

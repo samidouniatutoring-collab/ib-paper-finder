@@ -30,6 +30,11 @@ export function inCourse(p: { subject: string | null; level: string | null; pape
   return true;
 }
 
+/** English Paper 2 has no markscheme of its own, so a missing one is normal there. */
+export function expectsMarkscheme(p: { subject: string | null; paper_number: number | null }): boolean {
+  return !(p.subject === "english-a-ll" && p.paper_number === 2);
+}
+
 /** Splits one subject's files into its papers ("Paper 1A", "Paper 1B", "Paper 2"), in order; unknown paper last. */
 export function groupByPaper<T extends { paper_number: number | null; paper_part?: string | null }>(files: T[]): [string, T[]][] {
   const groups = new Map<string, T[]>();
