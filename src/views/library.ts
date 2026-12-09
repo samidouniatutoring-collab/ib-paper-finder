@@ -4,7 +4,7 @@ import { tr } from "../i18n";
 import { bestMatch, caseStudyFor, examKey, sameExam, SUBJECTS } from "../lib/detect";
 import { couldMatch, findDuplicates } from "../lib/duplicates";
 import { expandFiles, linkMarkscheme, processFiles, reanalyse, redetect, refreshSearchText, type FileResult } from "../processing";
-import { groupByPaper } from "../lib/courses";
+import { expectsMarkscheme, groupByPaper } from "../lib/courses";
 import { errorText, h, section, spinner, toast } from "../ui";
 
 export async function libraryView(root: HTMLElement): Promise<void> {
@@ -116,7 +116,7 @@ function toolsPanel(papers: Paper[]): HTMLElement {
             // wrong kind because of its file name.
             const known = new Set(papers.map((p) => p.file_hash));
             const other = { paper: "markscheme", markscheme: "paper" } as const;
-            const unpaired = (p: Paper) => p.kind !== "prerelease" && !papers.some((o) => o.kind === other[p.kind as "paper"] && sameExam(p, o));
+            const unpaired = (p: Paper) => p.kind !== "prerelease" && (p.kind === "markscheme" || expectsMarkscheme(p)) && !papers.some((o) => o.kind === other[p.kind as "paper"] && sameExam(p, o));
             await runAll(tr("Re-read details", "Releer datos"), papers.filter((p) => p.needs_review || !p.year || unpaired(p)), (p) => redetect(p, known));
             const main = document.getElementById("main");
             if (main) setTimeout(() => void libraryView(main), 800);
@@ -223,7 +223,7 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
       p.kind === "markscheme" ? tr("Markscheme without paper", "Esquema sin examen") : "",
       // Only Business Paper 1 comes with a case study.
       p.kind === "paper" && p.subject === "business" && p.paper_number === 1 && !caseOf(p) ? tr("No case study", "Sin caso de estudio") : "",
-      p.kind === "paper" && !matchOf(p) ? tr("No markscheme", "Sin esquema") : "",
+      p.kind === "paper" && expectsMarkscheme(p) && !matchOf(p) ? tr("No markscheme", "Sin esquema") : "",
       dupes.has(p.id) ? `${tr("Duplicate of", "Duplicado de")} ${dupes.get(p.id)!.original_name.split("/").pop()}` : "",
       p.needs_review ? tr("Check details", "Revisar datos") : "",
     ].filter(Boolean);

@@ -1,4 +1,4 @@
-import { COURSES, groupByPaper, inCourse } from "../lib/courses";
+import { COURSES, expectsMarkscheme, groupByPaper, inCourse } from "../lib/courses";
 import { isOwner, loadMyProgress, loadPapers, loadPrereleases, loadSubjectQuestions, paperDetails, paperLabel, type Paper, subjectName, type Progress, type Question } from "../data";
 import { lang, tr } from "../i18n";
 import { caseStudyFor, sameExam, SUBJECTS, type SubjectId } from "../lib/detect";
@@ -187,7 +187,7 @@ function paperYears(papers: Paper[], markschemes: Paper[]): HTMLElement[] {
         .sort((a, b) => (a.session ?? "").localeCompare(b.session ?? "") || (a.timezone ?? "").localeCompare(b.timezone ?? ""))
         .map((p) => h("li", { class: "paper-row" },
           h("div", {}, h("strong", {}, paperLabel(p)), p.title?.trim() ? h("div", { class: "small muted" }, paperDetails(p)) : ""),
-          h("span", {}, markschemes.some((m) => sameExam(p, m)) ? "" : h("span", { class: "badge" }, tr("No markscheme", "Sin esquema"))),
+          h("span", {}, !expectsMarkscheme(p) || markschemes.some((m) => sameExam(p, m)) ? "" : h("span", { class: "badge" }, tr("No markscheme", "Sin esquema"))),
           h("span", { class: "paper-actions" },
             h("a", { class: "btn btn-small", href: `#/full/${p.id}` }, tr("Exam conditions", "Condiciones de examen")),
             h("a", { class: "btn btn-small btn-secondary", href: `#/paper/${p.id}` }, tr("Just view", "Solo ver")),
