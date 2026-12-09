@@ -1,11 +1,11 @@
-import { COURSES, inCourse } from "../lib/courses";
+import { COURSES, groupByPaper, inCourse } from "../lib/courses";
 import { isOwner, loadMyProgress, loadPapers, loadPrereleases, loadSubjectQuestions, paperDetails, paperLabel, type Paper, subjectName, type Progress, type Question } from "../data";
 import { lang, tr } from "../i18n";
 import { bestMatch, sameExam, SUBJECTS, type SubjectId } from "../lib/detect";
 import { confidenceHint, matchLabel } from "../lib/tagger";
 import { TOPIC_MAPS, tagId, type Topic } from "../lib/topics";
 import { practiceBar, selection } from "./practice";
-import { h, spinner } from "../ui";
+import { h, section, spinner } from "../ui";
 import { homeworkBanner } from "./homework";
 
 const filters = { subject: "" as string, topic: "" as string, paper: "", from: "", to: "", hideLow: false, mode: "topic" as "topic" | "papers" };
@@ -172,12 +172,19 @@ async function renderPapers(body: HTMLElement): Promise<void> {
     body.replaceChildren(h("p", { class: "muted" }, tr("No papers for this subject yet.", "Aún no hay exámenes de esta asignatura.")));
     return;
   }
+  const groups = groupByPaper(papers);
+  body.replaceChildren(...groups.map(([paper, files]) =>
+    section(`full:${filters.subject}:${paper}`, groups.length === 1, "card",
+      [h("strong", {}, paper), h("span", { class: "muted" }, ` · ${files.length}`)], ...paperYears(files, markschemes))));
+}
+
+function paperYears(papers: Paper[], markschemes: Paper[]): HTMLElement[] {
   const byYear = new Map<string, Paper[]>();
   for (const p of papers) byYear.set(String(p.year ?? "?"), [...(byYear.get(String(p.year ?? "?")) ?? []), p]);
-  body.replaceChildren(...[...byYear.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([year, ps]) =>
-    h("div", { class: "card" }, h("h2", {}, year),
+  return [...byYear.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([year, ps]) =>
+    h("div", { class: "year" }, h("h3", {}, year),
       h("ul", { class: "qlist" }, ...ps
-        .sort((a, b) => (a.session ?? "").localeCompare(b.session ?? "") || (a.timezone ?? "").localeCompare(b.timezone ?? "") || (a.paper_number ?? 0) - (b.paper_number ?? 0) || (a.paper_part ?? "").localeCompare(b.paper_part ?? ""))
+        .sort((a, b) => (a.session ?? "").localeCompare(b.session ?? "") || (a.timezone ?? "").localeCompare(b.timezone ?? ""))
         .map((p) => h("li", { class: "paper-row" },
           h("div", {}, h("strong", {}, paperLabel(p)), p.title?.trim() ? h("div", { class: "small muted" }, paperDetails(p)) : ""),
           h("span", {}, markschemes.some((m) => sameExam(p, m)) ? "" : h("span", { class: "badge" }, tr("No markscheme", "Sin esquema"))),
@@ -186,5 +193,5 @@ async function renderPapers(body: HTMLElement): Promise<void> {
             h("a", { class: "btn btn-small btn-secondary", href: `#/paper/${p.id}` }, tr("Just view", "Solo ver")),
           ),
         ))),
-    )));
+    ));
 }

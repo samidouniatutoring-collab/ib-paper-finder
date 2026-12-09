@@ -39,3 +39,11 @@ export function downloadPdf(bytes: Uint8Array | ArrayBuffer, name: string): void
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
+
+const openSections = new Map<string, boolean>();
+/** A section that opens and closes, and stays how you left it when the list is drawn again. */
+export function section(key: string, openAtFirst: boolean, cls: string, summary: Child[], ...children: Child[]): HTMLDetailsElement {
+  const el = h("details", { class: cls, open: openSections.get(key) ?? openAtFirst }, h("summary", {}, ...summary), ...children);
+  el.addEventListener("toggle", () => openSections.set(key, el.open));
+  return el;
+}

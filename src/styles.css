@@ -148,3 +148,7 @@ fieldset.pick { border: 1px solid var(--line); border-radius: 10px; max-height: 
 /* Paper page: back link on the left, the owner's download button on the top right. */
 .paper-top { justify-content: space-between; margin-bottom: 0.5rem; }
 .update-bar { background: var(--accent-soft); color: var(--accent); text-align: center; padding: 0.45rem 1rem; font-size: 0.9rem; border-bottom: 1px solid var(--line); }
+
+/* One section per paper (Paper 1A, 1B, 2…) inside a subject. */
+.paper-group { border-top: 1px solid var(--line); padding: 0.5rem 0 0.35rem 0.75rem; margin-top: 0.35rem; }
+.paper-group > summary { padding: 0.35rem 0; }

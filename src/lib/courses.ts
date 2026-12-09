@@ -30,6 +30,17 @@ export function inCourse(p: { subject: string | null; level: string | null; pape
   return true;
 }
 
+/** Splits one subject's files into its papers ("Paper 1A", "Paper 1B", "Paper 2"), in order; unknown paper last. */
+export function groupByPaper<T extends { paper_number: number | null; paper_part?: string | null }>(files: T[]): [string, T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const f of files) {
+    const k = f.paper_number ? `Paper ${f.paper_number}${f.paper_part ?? ""}` : "Paper ?";
+    groups.set(k, [...(groups.get(k) ?? []), f]);
+  }
+  const rank = (k: string) => (k === "Paper ?" ? "Paper ~" : k);
+  return [...groups.entries()].sort((a, b) => (rank(a[0]) < rank(b[0]) ? -1 : 1));
+}
+
 export const courseLabel = (subject: string): string => {
   const c = COURSES[subject as SubjectId];
   return c?.level ?? "";
