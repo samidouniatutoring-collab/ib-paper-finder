@@ -60,7 +60,7 @@ function detectSubject(s: string): SubjectId | null {
 
 function detectLevel(s: string): Level | null {
   // "HLSL" / "SLHL" is how shared markschemes are often named.
-  if (/\b(hlsl|slhl|nsnm|nmns)\b/.test(s)) return "HL/SL";
+  if (/\b(hlsl|slhl|nsnm|nmns|higher and standard levels?|niveles superior y medio)\b/.test(s)) return "HL/SL";
   const hl = /\b(hl|higher level|ns|nivel superior)\b/.test(s);
   const sl = /\b(sl|standard level|nm|nivel medio)\b/.test(s);
   if (hl && sl) return "HL/SL";
@@ -173,11 +173,13 @@ export function detectPaperCode(text: string): PaperCode | null {
   };
 }
 
+export function isLicencePage(t: string): boolean {
+  return /all rights reserved/i.test(t) && /prior written permission/i.test(t) && !/instructions to (candidates|students)/i.test(t);
+}
+
 /** Drops the IB licence/copyright page that some downloads put in front of the cover. */
 export function withoutLicencePages(pages: string[]): string[] {
-  const isLicence = (t: string) =>
-    /all rights reserved/i.test(t) && /prior written permission/i.test(t) && !/instructions to (candidates|students)/i.test(t);
-  const kept = pages.filter((t) => !isLicence(t));
+  const kept = pages.filter((t) => !isLicencePage(t));
   return kept.length ? kept : pages;
 }
 
