@@ -3,7 +3,7 @@ import JSZip from "jszip";
 import { tr } from "./i18n";
 import type { Analysis, WorkerRequest } from "./analyse.worker";
 import { BUCKET } from "./config";
-import { db, findMarkscheme, findPaperFor, type Paper } from "./data";
+import { db, findMarkscheme, findPapersFor, type Paper } from "./data";
 import { splitMarkscheme } from "./lib/markscheme";
 import type { Detected } from "./lib/detect";
 import { cleanBody } from "./lib/snippet";
@@ -241,10 +241,22 @@ async function pageTexts(p: Paper): Promise<string[]> {
  */
 export async function linkMarkscheme(p: Paper, pages?: string[]): Promise<number> {
   if (p.kind === "prerelease") return 0;
-  const paper = p.kind === "paper" ? p : await findPaperFor(p);
-  const ms = p.kind === "markscheme" ? p : await findMarkscheme(p);
-  if (!paper || !ms) return 0;
-  const msPages = p.kind === "markscheme" && pages ? pages : await pageTexts(ms);
+  if (p.kind === "markscheme") {
+    let n = 0;
+    let own = pages;
+    for (const paper of await findPapersFor(p)) {
+      // A paper that has a markscheme of exactly its own level keeps that one.
+      if ((await findMarkscheme(paper))?.id !== p.id) continue;
+      own ??= await pageTexts(p);
+      n += await linkPair(paper, p, own);
+    }
+    return n;
+  }
+  const ms = await findMarkscheme(p);
+  return ms ? linkPair(p, ms, await pageTexts(ms)) : 0;
+}
+
+async function linkPair(paper: Paper, ms: Paper, msPages: string[]): Promise<number> {
   const client = db();
   const { data: qs, error } = await client.from("questions").select("id, number, page_level").eq("paper_id", paper.id);
   if (error) throw error;

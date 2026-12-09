@@ -59,6 +59,8 @@ function detectSubject(s: string): SubjectId | null {
 }
 
 function detectLevel(s: string): Level | null {
+  // "HLSL" / "SLHL" is how shared markschemes are often named.
+  if (/\b(hlsl|slhl|nsnm|nmns)\b/.test(s)) return "HL/SL";
   const hl = /\b(hl|higher level|ns|nivel superior)\b/.test(s);
   const sl = /\b(sl|standard level|nm|nivel medio)\b/.test(s);
   if (hl && sl) return "HL/SL";
@@ -116,7 +118,7 @@ function detectPaperPart(s: string, strict = false): PaperPart | null {
 
 function detectKind(s: string, strict = false): Kind {
   const re = strict
-    ? /\b(markscheme|mark scheme|marking scheme|esquema de calificacion)\b/
+    ? /\b(markscheme|mark scheme|marking scheme|marking notes|remarques pour la notation|esquema de calificacion|notas para la correccion)\b/
     : /\b(markschemes?|mark scheme|marking scheme|ms|esquema de calificacion|esquema)\b/;
   return re.test(s)
     ? "markscheme"
@@ -151,10 +153,11 @@ const CODE_SUBJECTS: Record<string, SubjectId> = {
 export function detectPaperCode(text: string): PaperCode | null {
   const m = text.match(/\b([MN])(\d{2})\s*\/\s*\d\s*\/\s*([A-Z]{2,8})\s*\/\s*([SHB])?P([1-3])([AB])?\s*\/\s*[A-Z]{3}(?:\s*\/\s*TZ([0-3]))?(?:\s*\/\s*XX)?(\s*\/\s*M\b)?/);
   if (!m) {
-    // Question papers print a session number instead, e.g. "2226 – 5218": 22 = May, 88 = November, 26 = 2026.
-    const n = text.match(/\b(22|88)(\d{2})\s*[–—-]\s*\d{4}\b/);
+    // Covers print a session number instead, e.g. "2226 – 5218": 22 = May, 88 = November, 26 = 2026.
+    // A markscheme's ends in M and can cover two papers: "2226 – 0737/0738M".
+    const n = text.match(/\b(22|88)(\d{2})\s*[–—-]\s*\d{4}(?:\s*\/\s*\d{4})*(M)?\b/);
     if (!n) return null;
-    return { session: n[1] === "22" ? "May" : "November", year: 2000 + Number(n[2]), subject: null, level: null, paperNumber: null, paperPart: null, timezone: null, markscheme: false };
+    return { session: n[1] === "22" ? "May" : "November", year: 2000 + Number(n[2]), subject: null, level: null, paperNumber: null, paperPart: null, timezone: null, markscheme: Boolean(n[3]) };
   }
   return {
     session: m[1] === "M" ? "May" : "November",
@@ -227,8 +230,7 @@ export function kindFromContent(t: string, code: PaperCode | null): "paper" | "m
   return null;
 }
 
-/** Key used to pair a paper with its markscheme. Pre-release statements must not be matched with it. */
-export function pairKey(p: {
+export interface ExamDetails {
   subject: string | null;
   level: string | null;
   year: number | null;
@@ -236,6 +238,26 @@ export function pairKey(p: {
   timezone: string | null;
   paper_number: number | null;
   paper_part?: string | null;
-}): string {
-  return [p.subject, p.level, p.year, p.session, p.timezone ?? "TZ0", p.paper_number, p.paper_part ?? ""].join("|");
+}
+
+/** Which exam a file belongs to, without its level (see sameExam for how levels are compared). */
+export function examKey(p: ExamDetails): string {
+  return [p.subject, p.year, p.session, p.timezone ?? "TZ0", p.paper_number, p.paper_part ?? ""].join("|");
+}
+
+/** IB often prints one "HL/SL" markscheme for separate HL and SL papers, so "HL/SL" fits both. HL never fits SL. */
+export function levelFits(a: string | null, b: string | null): boolean {
+  if (a === b) return true;
+  return (a === "HL/SL" && b !== null) || (b === "HL/SL" && a !== null);
+}
+
+/** True when a markscheme (or pre-release statement) belongs to a paper. The same rule is in schema.sql: same_exam(). */
+export function sameExam(a: ExamDetails, b: ExamDetails): boolean {
+  return examKey(a) === examKey(b) && levelFits(a.level, b.level);
+}
+
+/** The file that belongs to `p`: one with exactly its level first, then a shared "HL/SL" one. */
+export function bestMatch<T extends ExamDetails>(p: ExamDetails, files: T[]): T | null {
+  const fits = files.filter((f) => sameExam(p, f));
+  return fits.find((f) => f.level === p.level) ?? fits[0] ?? null;
 }

@@ -1,5 +1,5 @@
 import { supabase } from "./config";
-import { pairKey, SUBJECTS } from "./lib/detect";
+import { bestMatch, sameExam, SUBJECTS } from "./lib/detect";
 import { lang } from "./i18n";
 import { withOffline } from "./offline";
 
@@ -19,6 +19,8 @@ export interface Settings {
   allowed_domain: string | null;
   allow_downloads: boolean;
   practice_settings?: unknown;
+  /** Your own names for subjects, by subject id (e.g. { psychology: "Psychology HL" }). */
+  subject_names?: Record<string, string>;
 }
 
 export interface Paper {
@@ -36,6 +38,8 @@ export interface Paper {
   kind: "paper" | "markscheme" | "prerelease";
   page_count: number;
   needs_review: boolean;
+  /** Your own title for this file; shown instead of the automatic one. */
+  title?: string | null;
 }
 
 export interface Tag {
@@ -93,13 +97,36 @@ export async function fetchAll<T>(build: (from: number, to: number) => PromiseLi
   }
 }
 
+/** Your own name for a subject if you set one (Library → Rename), else the IB name. */
 export function subjectName(id: string | null): string {
+  const own = id ? state.settings.subject_names?.[id]?.trim() : "";
+  return own || officialSubjectName(id);
+}
+
+export function officialSubjectName(id: string | null): string {
   const s = SUBJECTS.find((x) => x.id === id);
   if (!s) return id ?? "Unknown subject";
   return lang === "es" ? s.nameEs : s.name;
 }
 
+/** Short label for lists that already show the subject: your own title, else the paper's details. */
 export function paperLabel(p: Paper): string {
+  return p.title?.trim() || paperDetails(p);
+}
+
+/** Full title, used where the subject isn't shown already. Your own title replaces all of it. */
+export function paperTitle(p: Paper): string {
+  return p.title?.trim() || `${subjectName(p.subject)} · ${paperDetails(p)}`;
+}
+
+/** File name for a download, e.g. "English Paper 1 - 2025 May TZ1 Paper 1 HL - Markscheme.pdf". */
+export function downloadName(p: Paper): string {
+  const kind = p.kind === "markscheme" ? " - Markscheme" : p.kind === "prerelease" ? " - Pre-release statement" : "";
+  const base = p.title?.trim() || `${subjectName(p.subject)} - ${paperDetails(p).replace(/ · /g, " ")}`;
+  return `${(base + kind).replace(/HL\/SL/g, "HL SL").replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim()}.pdf`;
+}
+
+export function paperDetails(p: Paper): string {
   const parts = [
     p.year ?? "?",
     p.session ?? "",
@@ -150,24 +177,26 @@ export async function saveProgress(p: Progress): Promise<void> {
   if (error) throw error;
 }
 
-/** The markscheme that belongs to a paper (same subject, level, year, session, timezone, paper number). */
-function findMarkschemeQuery(p: Paper, kind: Paper["kind"] = "markscheme") {
+/** Files of one kind from the same exam as `p` (same subject, year, session, timezone and paper; level fits). */
+async function loadSameExam(p: Paper, kind: Paper["kind"]): Promise<Paper[]> {
   let q = db().from("papers").select("*").eq("kind", kind);
-  for (const k of ["subject", "level", "year", "session", "paper_number", "paper_part"] as const) {
+  for (const k of ["subject", "year", "session", "paper_number", "paper_part"] as const) {
     q = p[k] == null ? q.is(k, null) : q.eq(k, p[k] as string | number);
   }
   // No timezone and "TZ0" are the same thing (November papers often have neither printed).
   q = !p.timezone || p.timezone === "TZ0" ? q.or("timezone.is.null,timezone.eq.TZ0") : q.eq("timezone", p.timezone);
-  return q.order("created_at").limit(1);
+  const { data, error } = await q.order("created_at");
+  if (error) throw error;
+  return ((data ?? []) as Paper[]).filter((x) => sameExam(p, x));
 }
 
+/** The markscheme of a paper: its own level first, then a shared HL/SL one. */
 export async function findMarkscheme(p: Paper, kind: Paper["kind"] = "markscheme"): Promise<Paper | null> {
-  const { data } = await findMarkschemeQuery(p, kind);
-  return (data?.[0] as Paper) ?? null;
+  return bestMatch(p, await loadSameExam(p, kind));
 }
 
-/** The paper a markscheme belongs to. */
-export const findPaperFor = (ms: Paper) => findMarkscheme(ms, "paper");
+/** The papers a markscheme belongs to (a shared HL/SL markscheme can have both an HL and an SL paper). */
+export const findPapersFor = (ms: Paper) => loadSameExam(ms, "paper");
 
 /** The pre-release statement of a Paper 1 (same subject, level, year, session, timezone). */
 export function findPrerelease(p: Paper): Promise<Paper | null> {
@@ -304,9 +333,7 @@ export function markschemeFor(q: Question): Promise<MarkschemePart | null> {
 }
 
 async function findMarkschemePart(q: Question): Promise<MarkschemePart | null> {
-  const { data: msRows, error } = await findMarkschemeQuery(q.papers!);
-  if (error) throw error;
-  const ms = (msRows?.[0] as Paper) ?? null;
+  const ms = await findMarkscheme(q.papers!);
   if (!ms) return null;
   const { data: r, error: rErr } = await db().from("markscheme_ranges").select("start_page, end_page, source, markscheme_id").eq("question_id", q.id).maybeSingle();
   if (rErr && !/markscheme_ranges/.test(rErr.message)) throw rErr;
@@ -346,8 +373,7 @@ export async function markschemeLocked(q: Question): Promise<boolean> {
     .is("marked_at", null)
     .eq("homework_sets.markscheme", "after_marking");
   if (error) return false;
-  const key = pairKey(q.papers!);
   type Row = { homework_sets: { homework_items: { questions: { papers: Paper | null } | null }[] } };
   return ((data ?? []) as unknown as Row[]).some((r) =>
-    r.homework_sets.homework_items.some((it) => it.questions?.papers && pairKey(it.questions.papers) === key));
+    r.homework_sets.homework_items.some((it) => it.questions?.papers && sameExam(it.questions.papers, q.papers!)));
 }

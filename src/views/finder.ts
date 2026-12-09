@@ -1,7 +1,7 @@
 import { COURSES, inCourse } from "../lib/courses";
-import { isOwner, loadMyProgress, loadPapers, loadPrereleases, loadSubjectQuestions, paperLabel, type Paper, subjectName, type Progress, type Question } from "../data";
+import { isOwner, loadMyProgress, loadPapers, loadPrereleases, loadSubjectQuestions, paperDetails, paperLabel, type Paper, subjectName, type Progress, type Question } from "../data";
 import { lang, tr } from "../i18n";
-import { pairKey, SUBJECTS, type SubjectId } from "../lib/detect";
+import { bestMatch, sameExam, SUBJECTS, type SubjectId } from "../lib/detect";
 import { confidenceHint, matchLabel } from "../lib/tagger";
 import { TOPIC_MAPS, tagId, type Topic } from "../lib/topics";
 import { practiceBar, selection } from "./practice";
@@ -10,7 +10,7 @@ import { homeworkBanner } from "./homework";
 
 const filters = { subject: "" as string, topic: "" as string, paper: "", from: "", to: "", hideLow: false, mode: "topic" as "topic" | "papers" };
 const cache = new Map<string, Question[]>();
-const preCache = new Map<string, Map<string, Paper>>();
+const preCache = new Map<string, Paper[]>();
 
 export function topicName(t: Topic): string {
   return lang === "es" && t.nameEs ? t.nameEs : t.name;
@@ -20,11 +20,11 @@ export async function subjectQuestions(subject: string): Promise<Question[]> {
   if (!cache.has(subject)) cache.set(subject, await loadSubjectQuestions(subject));
   return cache.get(subject)!;
 }
-/** Pre-release statements of a subject by their Paper 1 key (one request per subject). */
-async function subjectPrereleases(subject: string): Promise<Map<string, Paper>> {
+/** Pre-release statements of a subject (one request per subject); they always belong to Paper 1. */
+async function subjectPrereleases(subject: string): Promise<Paper[]> {
   if (!preCache.has(subject)) {
     const list = await loadPrereleases(subject).catch(() => [] as Paper[]);
-    preCache.set(subject, new Map(list.map((p) => [pairKey({ ...p, paper_number: 1 }), p])));
+    preCache.set(subject, list.map((p) => ({ ...p, paper_number: 1 })));
   }
   return preCache.get(subject)!;
 }
@@ -98,7 +98,7 @@ function topicList(topics: Topic[], qs: Question[], progress: Map<string, Progre
   );
 }
 
-function questionList(qs: Question[], progress: Map<string, Progress>, topics: Topic[], redraw: () => void, pre: Map<string, Paper>): HTMLElement[] {
+function questionList(qs: Question[], progress: Map<string, Progress>, topics: Topic[], redraw: () => void, pre: Paper[]): HTMLElement[] {
   if (!filters.topic) return [h("p", { class: "muted" }, tr("Choose a topic.", "Elige un tema."))];
   const topic = topics.find((t) => t.code === filters.topic)!;
   const input = (key: "from" | "to", ph: string) => {
@@ -146,7 +146,7 @@ function questionList(qs: Question[], progress: Map<string, Progress>, topics: T
           });
           const hint = tag!.source === "owner" ? "owner" : confidenceHint(tag!.confidence);
           const pr = progress.get(q.id);
-          const statement = q.papers!.paper_number === 1 ? pre.get(pairKey(q.papers!)) : undefined;
+          const statement = q.papers!.paper_number === 1 ? bestMatch(q.papers!, pre) : null;
           return h("li", { class: "qrow" }, box,
             h("a", { href: `#/q/${q.id}` },
               h("strong", {}, `${paperLabel(q.papers!)} · ${q.page_level ? tr("page", "pág.") + " " + q.start_page : "Q" + q.label}`),
@@ -167,7 +167,7 @@ async function renderPapers(body: HTMLElement): Promise<void> {
   body.replaceChildren(spinner(tr("Loading papers…", "Cargando exámenes…")));
   const all = await loadPapers();
   const papers = all.filter((p) => p.subject === filters.subject && p.kind === "paper" && inCourse(p));
-  const withMs = new Set(all.filter((p) => p.kind === "markscheme").map((p) => pairKey(p)));
+  const markschemes = all.filter((p) => p.kind === "markscheme" && p.subject === filters.subject);
   if (!papers.length) {
     body.replaceChildren(h("p", { class: "muted" }, tr("No papers for this subject yet.", "Aún no hay exámenes de esta asignatura.")));
     return;
@@ -179,8 +179,8 @@ async function renderPapers(body: HTMLElement): Promise<void> {
       h("ul", { class: "qlist" }, ...ps
         .sort((a, b) => (a.session ?? "").localeCompare(b.session ?? "") || (a.timezone ?? "").localeCompare(b.timezone ?? "") || (a.paper_number ?? 0) - (b.paper_number ?? 0) || (a.paper_part ?? "").localeCompare(b.paper_part ?? ""))
         .map((p) => h("li", { class: "paper-row" },
-          h("strong", {}, paperLabel(p)),
-          h("span", {}, withMs.has(pairKey(p)) ? "" : h("span", { class: "badge" }, tr("No markscheme", "Sin esquema"))),
+          h("div", {}, h("strong", {}, paperLabel(p)), p.title?.trim() ? h("div", { class: "small muted" }, paperDetails(p)) : ""),
+          h("span", {}, markschemes.some((m) => sameExam(p, m)) ? "" : h("span", { class: "badge" }, tr("No markscheme", "Sin esquema"))),
           h("span", { class: "paper-actions" },
             h("a", { class: "btn btn-small", href: `#/full/${p.id}` }, tr("Exam conditions", "Condiciones de examen")),
             h("a", { class: "btn btn-small btn-secondary", href: `#/paper/${p.id}` }, tr("Just view", "Solo ver")),

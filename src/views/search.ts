@@ -1,4 +1,4 @@
-import { db, paperLabel, subjectName, type Paper, type Question } from "../data";
+import { db, paperTitle, subjectName, type Paper, type Question } from "../data";
 import { practiceBar, selection } from "./practice";
 import { tr } from "../i18n";
 import { SUBJECTS } from "../lib/detect";
@@ -93,7 +93,7 @@ export async function searchView(root: HTMLElement, params: URLSearchParams): Pr
     h("ul", { class: "qlist" }, ...hits.map((hit) => h("li", { class: "search-hit" },
       h("div", { class: "search-hit-head" }, tick(hit.question_id),
       h("a", { href: `#/q/${hit.question_id}` },
-        h("strong", {}, `${subjectName(hit.subject)} · ${paperLabel(hit as unknown as Paper)} · ${hit.page_level ? tr("page", "pág.") + " " + hit.start_page : "Q" + hit.label}`),
+        h("strong", {}, `${paperTitle(byId.get(hit.question_id)?.papers ?? (hit as unknown as Paper))} · ${hit.page_level ? tr("page", "pág.") + " " + hit.start_page : "Q" + hit.label}`),
         hit.marks != null ? h("span", { class: "muted small" }, ` · ${hit.marks} ${tr("marks", "puntos")}`) : "",
       )),
       h("p", { class: "snippet" }, ...snippetParts(hit.snippet).map((p) => (p.hit ? h("mark", {}, p.text) : p.text))),
