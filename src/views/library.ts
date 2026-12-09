@@ -69,8 +69,8 @@ function uploadPanel(papers: Paper[]): HTMLElement {
     },
     h("h2", {}, tr("Add papers", "Añadir exámenes")),
     h("p", { class: "muted" }, tr(
-      "Choose PDFs, a folder or .zip files (or drop them here). Files are processed in this browser and stored in the private bucket. Duplicates are skipped.",
-      "Elige PDF, una carpeta o archivos .zip (o suéltalos aquí). Se procesan en este navegador y se guardan en el almacén privado. Los duplicados se omiten.",
+      "Choose PDFs, a folder or .zip files (or drop them here). A file with several papers in it is split automatically. Files are processed in this browser and stored in the private bucket. Duplicates are skipped.",
+      "Elige PDF, una carpeta o archivos .zip (o suéltalos aquí). Un archivo con varios exámenes se divide solo. Se procesan en este navegador y se guardan en el almacén privado. Los duplicados se omiten.",
     )),
     h("div", { class: "row" },
       h("label", { class: "btn", for: "pf-files" }, tr("Choose files", "Elegir archivos")),
@@ -114,14 +114,15 @@ function toolsPanel(papers: Paper[]): HTMLElement {
         h("button", { class: "btn btn-small", onclick: async () => {
             // Also every paper with no markscheme and every markscheme with no paper: one of them may be filed as the
             // wrong kind because of its file name.
+            const known = new Set(papers.map((p) => p.file_hash));
             const other = { paper: "markscheme", markscheme: "paper" } as const;
             const unpaired = (p: Paper) => p.kind !== "prerelease" && !papers.some((o) => o.kind === other[p.kind as "paper"] && sameExam(p, o));
-            await runAll(tr("Re-read details", "Releer datos"), papers.filter((p) => p.needs_review || !p.year || unpaired(p)), redetect);
+            await runAll(tr("Re-read details", "Releer datos"), papers.filter((p) => p.needs_review || !p.year || unpaired(p)), (p) => redetect(p, known));
             const main = document.getElementById("main");
             if (main) setTimeout(() => void libraryView(main), 800);
           } },
           tr("Re-read details from the PDFs", "Releer datos de los PDF")),
-        h("span", { class: "small muted" }, tr("For files marked \u201cCheck details\u201d, with no year, or without their paper/markscheme: checks inside the PDF whether it is a paper or a markscheme (file names can be wrong), reads the year, session, paper and timezone from inside the PDF and pairs markschemes. Details you set by hand are kept.", "Para archivos con \u201cRevisar datos\u201d, sin año o sin su examen/esquema: comprueba en el PDF si es examen o esquema (el nombre puede estar mal), lee año, convocatoria, prueba y zona del PDF y empareja los esquemas. Se mantienen los datos que fijaste a mano.")),
+        h("span", { class: "small muted" }, tr("For files marked \u201cCheck details\u201d, with no year, or without their paper/markscheme: checks inside the PDF whether it is a paper or a markscheme (file names can be wrong), reads the year, session, paper and timezone from inside the PDF, splits files that hold several papers, and pairs markschemes. Details you set by hand are kept.", "Para archivos con \u201cRevisar datos\u201d, sin año o sin su examen/esquema: comprueba en el PDF si es examen o esquema (el nombre puede estar mal), lee año, convocatoria, prueba y zona del PDF, divide los archivos con varios exámenes y empareja los esquemas. Se mantienen los datos que fijaste a mano.")),
       ),
       h("div", { class: "row" },
         h("button", { class: "btn btn-small btn-secondary", onclick: () => void runAll(tr("Re-split questions", "Volver a dividir"), papers.filter((p) => p.kind === "paper"), async (p) => { await reanalyse(p); await linkMarkscheme(p); }) },
@@ -148,7 +149,8 @@ function showReport(el: HTMLElement, results: FileResult[]): void {
     h("ul", { class: "small" },
       ...results
         .filter((r) => r.status !== "added" || r.needsReview)
-        .map((r) => h("li", {}, `${r.name}: ${r.status === "duplicate" ? tr("duplicate (same file already in library)", "duplicado (ya está en la biblioteca)") : r.status === "error" ? r.message ?? "error" : tr("added, needs review", "añadido, revisar")}`)),
+        // Say first that a merged file was split, then list its papers that need a look.
+        .map((r) => h("li", {}, `${r.name}: ${r.status === "split" ? `${tr("several papers in one file, split into", "varios exámenes en un archivo, dividido en")} ${r.parts}` : r.status === "duplicate" ? tr("duplicate (same file already in library)", "duplicado (ya está en la biblioteca)") : r.status === "error" ? r.message ?? "error" : tr("added, needs review", "añadido, revisar")}`)),
     ),
   );
 }

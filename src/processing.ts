@@ -4,6 +4,7 @@ import { tr } from "./i18n";
 import type { Analysis, WorkerRequest } from "./analyse.worker";
 import { BUCKET } from "./config";
 import { db, findMarkscheme, findPapersFor, type Paper } from "./data";
+import { findBundle } from "./lib/bundle";
 import { splitMarkscheme } from "./lib/markscheme";
 import type { Detected } from "./lib/detect";
 import { cleanBody } from "./lib/snippet";
@@ -55,7 +56,7 @@ export async function expandFiles(files: File[]): Promise<InputFile[]> {
   return out;
 }
 
-export type FileResult = { name: string; status: "added" | "duplicate" | "error"; message?: string; needsReview?: boolean };
+export type FileResult = { name: string; status: "added" | "duplicate" | "error" | "split"; message?: string; needsReview?: boolean; parts?: number };
 
 /**
  * Saves a paper's questions, keeping the ids of questions that still exist (same number), so homework,
@@ -109,35 +110,34 @@ function needsReview(d: Detected): boolean {
   return !d.subject || !d.year || !d.paperNumber || !d.session;
 }
 
-async function processOne(file: InputFile, knownHashes: Set<string>, onStatus?: (msg: string) => void): Promise<FileResult> {
-  const bytes = await file.bytes();
-  const hash = await call<string>({ type: "hash", bytes: bytes.slice(0) });
-  if (knownHashes.has(hash)) return { name: file.name, status: "duplicate" };
-  knownHashes.add(hash);
-
-  const doc = await openPdf(bytes);
-  const pages = await extractPages(doc, (i, n, ocr) => {
-    if (ocr) onStatus?.(`${file.name}: ${tr("reading scanned page", "leyendo página escaneada")} ${i} / ${n}`);
-  });
-  const pageCount = doc.numPages;
-  await doc.loadingTask.destroy();
-  const analysis = await call<Analysis>({ type: "analyse", name: file.name, pages });
+/** Uploads one PDF and saves its details and questions. `fallback` fills in details the PDF doesn't state. */
+async function storePaper(name: string, bytes: ArrayBuffer | Uint8Array, hash: string, pages: string[], part?: { fallback: Partial<Detected>; unsure: boolean }): Promise<FileResult> {
+  // A part of a merged file is read from its own pages only: the merged file's name ("2023-2026") says nothing about it.
+  let analysis = await call<Analysis>({ type: "analyse", name: part ? "" : name, pages });
+  const d = { ...analysis.detected };
+  if (part) {
+    d.subject ??= part.fallback.subject ?? null;
+    d.level ??= part.fallback.level ?? null;
+    d.paperNumber ??= part.fallback.paperNumber ?? null;
+    // Topics depend on the subject, so tag again when it came from the fallback.
+    if (d.subject !== analysis.detected.subject) analysis = await call<Analysis>({ type: "analyse", name: "", pages, override: d });
+  }
+  const review = needsReview(d) || Boolean(part?.unsure) || (part !== undefined && d.subject !== null && analysis.detected.subject === null);
 
   const path = `${hash}.pdf`;
   const client = db();
-  const up = await client.storage.from(BUCKET).upload(path, new Blob([bytes], { type: "application/pdf" }), {
+  const up = await client.storage.from(BUCKET).upload(path, new Blob([bytes as BlobPart], { type: "application/pdf" }), {
     upsert: true,
     contentType: "application/pdf",
   });
   if (up.error) throw up.error;
 
-  const d = analysis.detected;
   const { data, error } = await client
     .from("papers")
     .insert({
       storage_path: path,
       file_hash: hash,
-      original_name: file.name,
+      original_name: name,
       subject: d.subject,
       level: d.level,
       year: d.year,
@@ -146,8 +146,8 @@ async function processOne(file: InputFile, knownHashes: Set<string>, onStatus?: 
       paper_number: d.paperNumber,
       paper_part: d.paperPart,
       kind: d.kind,
-      page_count: pageCount,
-      needs_review: needsReview(d),
+      page_count: pages.length,
+      needs_review: review,
     })
     .select("*")
     .single();
@@ -155,7 +155,93 @@ async function processOne(file: InputFile, knownHashes: Set<string>, onStatus?: 
   await saveQuestions(data.id, analysis);
   // Pair with the markscheme (or paper) if it is already in the library; never fails the upload.
   await linkMarkscheme(data as Paper, pages).catch(() => 0);
-  return { name: file.name, status: "added", needsReview: needsReview(d) };
+  return { name, status: "added", needsReview: review };
+}
+
+const hashOf = (bytes: ArrayBuffer) => call<string>({ type: "hash", bytes });
+
+/**
+ * Splits a PDF that holds several exams and adds each one as its own paper. Returns null when it is a normal single
+ * paper (or can't be split, e.g. a protected PDF). Adding the same merged file again skips the parts already there.
+ */
+async function addParts(name: string, bytes: ArrayBuffer, hash: string, pages: string[], known: Set<string>, onStatus?: (msg: string) => void): Promise<FileResult[] | null> {
+  const parts = findBundle(pages);
+  if (parts.length < 2) return null;
+  const { PDFDocument } = await import("pdf-lib");
+  let source;
+  try {
+    source = await PDFDocument.load(bytes.slice(0));
+  } catch {
+    return null;
+  }
+  const texts = parts.map((p) => pages.slice(p.start - 1, p.end));
+  const found: Detected[] = [];
+  for (const t of texts) found.push((await call<Analysis>({ type: "analyse", name: "", pages: t })).detected);
+  // The merged file usually holds one subject: a cover that doesn't name it takes the subject of the others.
+  const subjects = new Set(found.map((d) => d.subject).filter((s) => s !== null));
+  const fromName = (await call<Analysis>({ type: "analyse", name, pages: [] })).detected;
+  const fallback: Partial<Detected> = {
+    subject: subjects.size === 1 ? [...subjects][0] : fromName.subject,
+    level: fromName.level,
+    paperNumber: fromName.paperNumber,
+  };
+  // Two exams with the same details (covers often don't print the timezone) need you to say which is which.
+  const key = (d: Detected) => [d.kind, d.year, d.session, d.timezone, d.paperNumber ?? fallback.paperNumber, d.paperPart, d.level].join("|");
+  const results: FileResult[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const { start, end, ref } = parts[i];
+    const partName = `${name.replace(/\.pdf$/i, "")} (pages ${start}-${end}${ref ? `, IB ${ref}` : ""}).pdf`;
+    onStatus?.(`${name}: ${tr("splitting, paper", "dividiendo, examen")} ${i + 1} / ${parts.length}`);
+    // Named after the merged file and its pages, so the same part always gets the same fingerprint.
+    const partHash = await hashOf(new TextEncoder().encode(`${hash}:${start}-${end}`).buffer as ArrayBuffer);
+    if (known.has(partHash)) {
+      results.push({ name: partName, status: "duplicate" });
+      continue;
+    }
+    try {
+      const out = await PDFDocument.create();
+      const copied = await out.copyPages(source, Array.from({ length: end - start + 1 }, (_, k) => start - 1 + k));
+      copied.forEach((p) => out.addPage(p));
+      const unsure = found.some((d, k) => k !== i && key(d) === key(found[i]));
+      results.push(await storePaper(partName, await out.save(), partHash, texts[i], { fallback, unsure }));
+      known.add(partHash);
+    } catch (e) {
+      results.push({ name: partName, status: "error", message: e && typeof e === "object" && "message" in e ? String(e.message) : String(e) });
+    }
+  }
+  return results;
+}
+
+async function processOne(file: InputFile, knownHashes: Set<string>, onStatus?: (msg: string) => void): Promise<FileResult[]> {
+  const bytes = await file.bytes();
+  const hash = await hashOf(bytes.slice(0));
+  if (knownHashes.has(hash)) return [{ name: file.name, status: "duplicate" }];
+  knownHashes.add(hash);
+
+  const doc = await openPdf(bytes);
+  const pages = await extractPages(doc, (i, n, ocr) => {
+    if (ocr) onStatus?.(`${file.name}: ${tr("reading scanned page", "leyendo página escaneada")} ${i} / ${n}`);
+  });
+  await doc.loadingTask.destroy();
+  const parts = await addParts(file.name, bytes, hash, pages, knownHashes, onStatus);
+  if (parts) return [{ name: file.name, status: "split", parts: parts.length }, ...parts];
+  return [await storePaper(file.name, bytes, hash, pages)];
+}
+
+/**
+ * Splits a merged file that is already in the library. The merged entry is removed only after every exam in it was
+ * added. Returns how many papers it became (0 = it is a single paper).
+ */
+export async function splitExisting(p: Paper, pages: string[], known: Set<string>): Promise<number> {
+  const bytes = await loadPaperBytes(p.storage_path);
+  const parts = await addParts(p.original_name, bytes, p.file_hash, pages, known);
+  if (!parts) return 0;
+  const failed = parts.find((r) => r.status === "error");
+  if (failed) throw new Error(`${failed.name}: ${failed.message}`);
+  const { error } = await db().from("papers").delete().eq("id", p.id);
+  if (error) throw error;
+  await db().storage.from(BUCKET).remove([p.storage_path]);
+  return parts.length;
 }
 
 /** Processes files two at a time; calls onProgress after each file. */
@@ -168,10 +254,11 @@ export async function processFiles(
   const known = new Set(existingHashes);
   const results: FileResult[] = [];
   let next = 0;
+  let done = 0;
   const runner = async () => {
     while (next < files.length) {
       const f = files[next++];
-      let r: FileResult;
+      let r: FileResult[];
       try {
         r = await processOne(f, known, onStatus);
       } catch (e) {
@@ -182,10 +269,10 @@ export async function processFiles(
             : e && typeof e === "object" && "message" in e
               ? String((e as { message: unknown }).message)
               : (() => { try { return JSON.stringify(e); } catch { return String(e); } })();
-        r = { name: f.name, status: "error", message: msg || "unknown error" };
+        r = [{ name: f.name, status: "error", message: msg || "unknown error" }];
       }
-      results.push(r);
-      onProgress(results.length, files.length, r);
+      results.push(...r);
+      onProgress(++done, files.length, r[0]);
     }
   };
   await Promise.all([runner(), runner()]);
@@ -284,11 +371,13 @@ async function linkPair(paper: Paper, ms: Paper, msPages: string[]): Promise<num
  * the ones that are still empty. Details you set by hand are kept. Then pairs it with its markscheme.
  * Returns true when something was filled in.
  */
-export async function redetect(p: Paper): Promise<boolean> {
+export async function redetect(p: Paper, known: Set<string> = new Set()): Promise<boolean> {
   const bytes = await loadPaperBytes(p.storage_path);
   const doc = await openPdf(bytes);
   const pages = await extractPages(doc);
   await doc.loadingTask.destroy();
+  // A file with several exams in it becomes one paper per exam.
+  if (await splitExisting(p, pages, known)) return true;
   const a = await call<Analysis>({ type: "analyse", name: p.original_name, pages });
   const d = a.detected;
   // Scanned papers uploaded before OCR existed have no questions yet: split them now.
