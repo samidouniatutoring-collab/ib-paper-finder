@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectPaperCode, detectPaper, withoutLicencePages, pairKey } from "../src/lib/detect";
+import { detectPaperCode, detectPaper, withoutLicencePages, bestMatch, sameExam } from "../src/lib/detect";
 
 describe("detectPaper", () => {
   it("detects pre-release statements as Paper 1", () => {
@@ -70,8 +70,8 @@ describe("detectPaper", () => {
   it("pairs a paper with its markscheme", () => {
     const a = detectPaper("M23_Business_management_paper_1_HL.pdf");
     const b = detectPaper("M23_Business_management_paper_1_HL_markscheme.pdf");
-    const key = (d: typeof a) => pairKey({ subject: d.subject, level: d.level, year: d.year, session: d.session, timezone: d.timezone, paper_number: d.paperNumber });
-    expect(key(a)).toBe(key(b));
+    const key = (d: typeof a) => ({ subject: d.subject, level: d.level, year: d.year, session: d.session, timezone: d.timezone, paper_number: d.paperNumber });
+    expect(sameExam(key(a), key(b))).toBe(true);
   });
   it("detects timezone 3", () => {
     expect(detectPaper("Mathematics_applications_and_interpretation_paper_1_TZ3_SL.pdf")).toMatchObject({
@@ -136,8 +136,8 @@ describe("detectPaper", () => {
     expect(detectPaperCode("M26/4/SPEXS/SP1A/ENG/TZ1/XX/M")).toMatchObject({ paperNumber: 1, paperPart: "A", timezone: "TZ1", markscheme: true });
     // 1A and 1B never pair with each other's markscheme.
     const base = { subject: "sehs", level: "SL", year: 2026, session: "May", timezone: "TZ1", paper_number: 1 };
-    expect(pairKey({ ...base, paper_part: "A" })).not.toBe(pairKey({ ...base, paper_part: "B" }));
-    expect(pairKey({ ...base, paper_part: null })).toBe(pairKey(base));
+    expect(sameExam({ ...base, paper_part: "A" }, { ...base, paper_part: "B" })).toBe(false);
+    expect(sameExam({ ...base, paper_part: null }, base)).toBe(true);
   });
 
   it("reads specimen papers", () => {
@@ -152,5 +152,31 @@ describe("detectPaper", () => {
     });
     // "May" inside a sentence is not a session; a real May paper is unchanged.
     expect(detectPaper("Psychology_paper_1_HL_May_2027.pdf").session).toBe("May");
+  });
+});
+
+describe("shared HL/SL markschemes", () => {
+  const exam = (level: string | null, over = {}) => ({ subject: "english-a-ll", level, year: 2025, session: "May", timezone: "TZ1", paper_number: 1, ...over });
+  it("fit the HL and the SL paper of the same exam only", () => {
+    expect(sameExam(exam("HL"), exam("HL/SL"))).toBe(true);
+    expect(sameExam(exam("SL"), exam("HL/SL"))).toBe(true);
+    expect(sameExam(exam("HL"), exam("SL"))).toBe(false);
+    expect(sameExam(exam(null), exam("HL/SL"))).toBe(false);
+    expect(sameExam(exam("HL"), exam("HL/SL", { timezone: "TZ2" }))).toBe(false);
+    expect(sameExam(exam("HL"), exam("HL/SL", { session: "November" }))).toBe(false);
+    expect(sameExam(exam("HL", { timezone: null }), exam("HL/SL", { timezone: "TZ0" }))).toBe(true);
+  });
+  it("lose to a markscheme of exactly the paper's level", () => {
+    expect(bestMatch(exam("HL"), [exam("HL/SL"), exam("HL")])?.level).toBe("HL");
+    expect(bestMatch(exam("HL"), [exam("SL")])).toBeNull();
+  });
+  it("are recognised when the cover says Marking notes, not Markscheme", () => {
+    const cover = "2226 – 0737/0738M\nMarking notes\nRemarques pour la notation\nNotas para la corrección\nMay / Mai / Mayo de 2026\nEnglish A: language and literature\nHigher level and standard level\nPaper 1";
+    const ms = detectPaper("English_A_Language_and_literature_paper_1_TZ3_HLSL_markscheme.pdf", cover);
+    expect(ms).toMatchObject({ subject: "english-a-ll", level: "HL/SL", year: 2026, session: "May", timezone: "TZ3", paperNumber: 1, kind: "markscheme" });
+    // From the session number alone (ends in M), and a question paper's cover stays a paper.
+    expect(detectPaperCode("2226 – 0737/0738M")).toMatchObject({ markscheme: true, year: 2026, session: "May" });
+    expect(detectPaperCode("2226 – 0737")).toMatchObject({ markscheme: false });
+    expect(detectPaper("x_HL.pdf", "2226 – 0737\nEnglish A: language and literature\nHigher level\nPaper 1\nInstructions to candidates").kind).toBe("paper");
   });
 });

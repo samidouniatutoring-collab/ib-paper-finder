@@ -32,7 +32,7 @@ export async function peopleView(root: HTMLElement): Promise<void> {
     const update = { allowed_domain: domain.value.trim().replace(/^@/, "").toLowerCase() || null, allow_downloads: downloads.checked, practice_settings: practiceSettings };
     const { error } = await db().from("app_settings").update(update).eq("id", 1);
     if (error) return toast(errorText(error), true);
-    state.settings = update;
+    state.settings = { ...state.settings, ...update };
     toast(tr("Saved", "Guardado"));
   };
 

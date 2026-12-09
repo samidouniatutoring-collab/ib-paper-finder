@@ -1,5 +1,5 @@
 import {
-  db, isOwner, loadApprovedStudents, loadAssignments, loadGroups, loadHomework, loadHomeworkAnswers, paperLabel, state, subjectName,
+  db, isOwner, loadApprovedStudents, loadAssignments, loadGroups, loadHomework, loadHomeworkAnswers, paperTitle, state, subjectName,
   type HomeworkAnswer, type HomeworkItem, type HomeworkSet, type Profile, type Question,
 } from "../data";
 import { lang, tr } from "../i18n";
@@ -29,7 +29,7 @@ function scoreText(s: HomeworkSummary): string {
 
 export function questionTitle(q: Question): string {
   const p = q.papers!;
-  return `${subjectName(p.subject)} · ${paperLabel(p)} · ${q.page_level ? tr("page", "pág.") + " " + q.start_page : "Q" + q.label}`;
+  return `${paperTitle(p)} · ${q.page_level ? tr("page", "pág.") + " " + q.start_page : "Q" + q.label}`;
 }
 
 const itemsOf = (items: HomeworkItem[], setId: string) => items.filter((i) => i.set_id === setId).sort((a, b) => a.position - b.position);

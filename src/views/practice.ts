@@ -3,7 +3,7 @@ import { canDownload, isOwner, markschemeFor, watermarkText, type Question } fro
 import { createHomeworkFrom } from "./homework";
 import { tr } from "../i18n";
 import { loadPaperBytes, openPdf, renderPage } from "../pdf";
-import { errorText, h, spinner, toast } from "../ui";
+import { downloadPdf, errorText, h, spinner, toast } from "../ui";
 
 /** Questions ticked for the practice set (kept while the tab is open). */
 export const selection = new Map<string, Question>();
@@ -74,23 +74,14 @@ async function build(withMs: boolean): Promise<void> {
   }
 }
 
-function download(bytes: Uint8Array, name: string): void {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
-  const a = h("a", { href: url, download: name });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
 /** Shows the generated set in the app; download buttons only when allowed. */
 function showSet(paper: Uint8Array, ms: Uint8Array | null): void {
   const pages = h("div", { class: "pages" });
   const dialog = h("dialog", { class: "wide" },
     h("div", { class: "row" },
       h("h2", {}, tr("Practice set", "Práctica")),
-      canDownload() ? h("button", { class: "btn", onclick: () => download(paper, "practice-set.pdf") }, tr("Download PDF", "Descargar PDF")) : "",
-      canDownload() && ms ? h("button", { class: "btn btn-secondary", onclick: () => download(ms, "practice-set-markscheme.pdf") }, tr("Download markscheme", "Descargar esquema")) : "",
+      canDownload() ? h("button", { class: "btn", onclick: () => downloadPdf(paper, "practice-set.pdf") }, tr("Download PDF", "Descargar PDF")) : "",
+      canDownload() && ms ? h("button", { class: "btn btn-secondary", onclick: () => downloadPdf(ms, "practice-set-markscheme.pdf") }, tr("Download markscheme", "Descargar esquema")) : "",
       ms ? h("button", { class: "btn btn-secondary", onclick: () => void show(ms) }, tr("Show markscheme", "Ver esquema")) : "",
       h("button", { class: "btn btn-ghost", onclick: () => dialog.close() }, tr("Close", "Cerrar")),
     ),

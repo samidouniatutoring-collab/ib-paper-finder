@@ -29,3 +29,13 @@ export function errorText(e: unknown): string {
 export function spinner(label: string): HTMLElement {
   return h("p", { class: "muted", "aria-busy": "true" }, label);
 }
+
+/** Saves a PDF on this device. */
+export function downloadPdf(bytes: Uint8Array | ArrayBuffer, name: string): void {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+  const a = h("a", { href: url, download: name });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}

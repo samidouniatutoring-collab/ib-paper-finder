@@ -460,6 +460,25 @@ alter table public.homework_sets add column if not exists markscheme text not nu
   check (markscheme in ('after_marking', 'straight_away'));
 alter table public.homework_assignments add column if not exists marked_at timestamptz;
 
+-- Your own titles: one per file, and one per subject ({"psychology": "Psychology HL"}).
+alter table public.papers add column if not exists title text;
+alter table public.app_settings add column if not exists subject_names jsonb not null default '{}'::jsonb;
+
+-- True when file f belongs to the same exam as paper hp. A shared "HL/SL" markscheme or pre-release statement belongs
+-- to the HL and the SL paper; another question paper must have exactly the same level. No timezone = TZ0.
+-- The app uses the same rule: sameExam() in src/lib/detect.ts.
+create or replace function public.same_exam(hp public.papers, f public.papers) returns boolean
+language sql stable set search_path = public as $$
+  select hp.subject is not distinct from f.subject
+    and (hp.level is not distinct from f.level
+      or (f.kind <> 'paper' and hp.level is not null and f.level is not null and 'HL/SL' in (hp.level, f.level)))
+    and hp.year is not distinct from f.year and hp.session is not distinct from f.session
+    and coalesce(hp.timezone, 'TZ0') = coalesce(f.timezone, 'TZ0')
+    and hp.paper_number is not distinct from f.paper_number
+    and hp.paper_part is not distinct from f.paper_part;
+$$;
+revoke all on function public.same_exam(public.papers, public.papers) from public, anon, authenticated;
+
 create or replace function public.can_see_paper(p_id uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select case
@@ -474,10 +493,7 @@ language sql stable security definer set search_path = public as $$
       join public.questions q on q.id = hi.question_id
       join public.papers hp on hp.id = q.paper_id
       where ha.user_id = auth.uid() and hs.markscheme = 'after_marking' and ha.marked_at is null
-        and hp.subject is not distinct from p.subject and hp.level is not distinct from p.level
-        and hp.year is not distinct from p.year and hp.session is not distinct from p.session
-        and hp.timezone is not distinct from p.timezone and hp.paper_number is not distinct from p.paper_number
-        and hp.paper_part is not distinct from p.paper_part
+        and public.same_exam(hp, p)
     ) then false
     when me.access = 'full' then me.subjects is null or p.subject = any (me.subjects)
     else exists (
@@ -487,10 +503,7 @@ language sql stable security definer set search_path = public as $$
       join public.questions q on q.id = hi.question_id
       join public.papers hp on hp.id = q.paper_id
       where ha.user_id = auth.uid()
-        and hp.subject is not distinct from p.subject and hp.level is not distinct from p.level
-        and hp.year is not distinct from p.year and hp.session is not distinct from p.session
-        and hp.timezone is not distinct from p.timezone and hp.paper_number is not distinct from p.paper_number
-        and hp.paper_part is not distinct from p.paper_part
+        and public.same_exam(hp, p)
     )
   end
   from public.papers p, public.profiles me

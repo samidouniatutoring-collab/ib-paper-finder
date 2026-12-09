@@ -144,3 +144,6 @@ fieldset.pick { border: 1px solid var(--line); border-radius: 10px; max-height: 
 .turn-cand { border-left: 3px solid var(--accent); padding-left: 0.6rem; }
 .metric h3 { display: flex; align-items: center; gap: 0.3rem; }
 .metric ul { margin: 0 0 0.5rem; padding-left: 1.1rem; }
+
+/* Paper page: back link on the left, the owner's download button on the top right. */
+.paper-top { justify-content: space-between; margin-bottom: 0.5rem; }

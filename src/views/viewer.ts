@@ -1,13 +1,13 @@
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
-import { db, findPrerelease, isOwner, markschemeLocked, loadPaper, loadQuestion, markschemeFor, saveMarkschemeRange, type MarkschemePart, loadMyProgress, paperLabel, saveProgress, subjectName, watermarkText, type Paper, type Question, type Tag } from "../data";
+import { db, findPrerelease, isOwner, markschemeLocked, loadPaper, loadQuestion, markschemeFor, saveMarkschemeRange, type MarkschemePart, loadMyProgress, downloadName, paperDetails, paperTitle, saveProgress, watermarkText, type Paper, type Question, type Tag } from "../data";
 import { tr } from "../i18n";
 import type { SubjectId } from "../lib/detect";
 import { confidenceHint, matchLabel } from "../lib/tagger";
 export { markschemeFor } from "../data";
 import { TOPIC_MAPS, findTopic, tagId } from "../lib/topics";
 import { offlineFiles } from "../offline";
-import { loadPaperDoc, renderPage } from "../pdf";
-import { errorText, h, spinner, toast } from "../ui";
+import { loadPaperBytes, loadPaperDoc, renderPage } from "../pdf";
+import { downloadPdf, errorText, h, spinner, toast } from "../ui";
 import { clearQuestionCache, topicName } from "./finder";
 
 export function pageWidth(sideBySide: boolean): number {
@@ -26,14 +26,33 @@ export async function paperView(root: HTMLElement, id: string): Promise<void> {
   const pages = h("div", { class: "pages" });
   const badge = h("p");
   root.replaceChildren(
-    h("p", {}, h("a", { href: "#/library" }, `← ${tr("Library", "Biblioteca")}`)),
-    h("h1", {}, `${subjectName(p.subject)} · ${paperLabel(p)}${p.kind === "markscheme" ? " · " + tr("Markscheme", "Esquema") : p.kind === "prerelease" ? " · " + tr("Pre-release statement", "Declaración de pre-publicación") : ""}`),
+    h("div", { class: "row paper-top" },
+      h("a", { href: "#/library" }, `← ${tr("Library", "Biblioteca")}`),
+      isOwner() ? downloadButton(p) : ""),
+    h("h1", {}, `${paperTitle(p)}${p.kind === "markscheme" ? " · " + tr("Markscheme", "Esquema") : p.kind === "prerelease" ? " · " + tr("Pre-release statement", "Declaración de pre-publicación") : ""}`),
+    p.title?.trim() ? h("p", { class: "muted" }, paperDetails(p)) : "",
     badge,
     pages,
   );
   const doc = await loadPaperDoc(p.storage_path);
   badge.replaceChildren(offlineBadge(offlineFiles.has(p.storage_path)));
   await renderRange(pages, doc, 1, doc.numPages, pageWidth(false));
+}
+
+/** Owner only: save the original PDF (paper or markscheme) to send to someone. Students never get this button. */
+function downloadButton(p: Paper): HTMLElement {
+  const btn = h("button", { class: "btn btn-small" }, tr("Download PDF", "Descargar PDF"));
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      downloadPdf(await loadPaperBytes(p.storage_path), downloadName(p));
+    } catch (e) {
+      toast(errorText(e), true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  return btn;
 }
 
 export async function questionView(root: HTMLElement, id: string): Promise<void> {
@@ -47,7 +66,7 @@ export async function questionView(root: HTMLElement, id: string): Promise<void>
   const badge = h("span");
   root.replaceChildren(
     h("p", {}, h("a", { href: "#/" }, `← ${tr("Finder", "Buscador")}`)),
-    h("h1", {}, `${subjectName(paper.subject)} · ${paperLabel(paper)} · ${q.page_level ? tr("page", "pág.") + " " + q.start_page : tr("Question", "Pregunta") + " " + q.label}`),
+    h("h1", {}, `${paperTitle(paper)} · ${q.page_level ? tr("page", "pág.") + " " + q.start_page : tr("Question", "Pregunta") + " " + q.label}`),
     h("p", { class: "muted" }, `${tr("Pages", "Páginas")} ${q.start_page}–${q.end_page}${q.marks != null ? ` · ${q.marks} ${tr("marks", "puntos")}` : ""}`, badge),
     pre ? prereleaseButton(pre) : "",
     tagPanel(q),

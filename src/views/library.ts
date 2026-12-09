@@ -1,7 +1,7 @@
 import { withOffline } from "../offline";
-import { db, fetchAll, isOwner, loadPapers, paperLabel, subjectName, type Paper } from "../data";
+import { db, fetchAll, isOwner, loadPapers, officialSubjectName, paperDetails, paperLabel, state, subjectName, type Paper } from "../data";
 import { tr } from "../i18n";
-import { pairKey, SUBJECTS } from "../lib/detect";
+import { bestMatch, examKey, sameExam, SUBJECTS } from "../lib/detect";
 import { couldMatch, findDuplicates } from "../lib/duplicates";
 import { expandFiles, linkMarkscheme, processFiles, reanalyse, redetect, refreshSearchText, type FileResult } from "../processing";
 import { errorText, h, spinner, toast } from "../ui";
@@ -113,11 +113,8 @@ function toolsPanel(papers: Paper[]): HTMLElement {
         h("button", { class: "btn btn-small", onclick: async () => {
             // Also every paper with no markscheme and every markscheme with no paper: one of them may be filed as the
             // wrong kind because of its file name.
-            const keysOf = (kind: string) => new Set(papers.filter((p) => p.kind === kind).map((p) => pairKey(p)));
-            const paperKeys = keysOf("paper");
-            const msKeys = keysOf("markscheme");
-            const unpaired = (p: Paper) =>
-              (p.kind === "paper" && !msKeys.has(pairKey(p))) || (p.kind === "markscheme" && !paperKeys.has(pairKey(p)));
+            const other = { paper: "markscheme", markscheme: "paper" } as const;
+            const unpaired = (p: Paper) => p.kind !== "prerelease" && !papers.some((o) => o.kind === other[p.kind as "paper"] && sameExam(p, o));
             await runAll(tr("Re-read details", "Releer datos"), papers.filter((p) => p.needs_review || !p.year || unpaired(p)), redetect);
             const main = document.getElementById("main");
             if (main) setTimeout(() => void libraryView(main), 800);
@@ -178,16 +175,16 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
     return;
   }
   const ms = new Map<string, Paper[]>();
-  const counts = new Map<string, number>();
+  const exams = new Map<string, Paper[]>();
   for (const p of papers) {
-    const k = pairKey(p);
+    const k = examKey(p);
     // Pre-release statements are kept out of paper/markscheme pairing (they share Paper 1's key).
     if (p.kind === "markscheme") ms.set(k, [...(ms.get(k) ?? []), p]);
-    else if (p.kind === "paper") counts.set(k, (counts.get(k) ?? 0) + 1);
+    else if (p.kind === "paper") exams.set(k, [...(exams.get(k) ?? []), p]);
   }
   const bySubject = new Map<string, Paper[]>();
   for (const p of papers) {
-    if (p.kind === "markscheme" && counts.has(pairKey(p))) continue;
+    if (p.kind === "markscheme" && exams.get(examKey(p))?.some((x) => sameExam(x, p))) continue;
     const s = p.subject ?? "";
     bySubject.set(s, [...(bySubject.get(s) ?? []), p]);
   }
@@ -197,21 +194,21 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
     const byYear = new Map<string, Paper[]>();
     for (const p of list) byYear.set(String(p.year ?? "?"), [...(byYear.get(String(p.year ?? "?")) ?? []), p]);
     return h("details", { class: "card", open: list.length < 40 },
-      h("summary", {}, h("strong", {}, s ? subjectName(s) : tr("Unknown subject", "Asignatura desconocida")), h("span", { class: "muted" }, ` · ${list.length}`)),
+      h("summary", {}, h("strong", {}, s ? subjectName(s) : tr("Unknown subject", "Asignatura desconocida")), h("span", { class: "muted" }, ` · ${list.length}`),
+        s && isOwner() ? h("button", { class: "btn btn-small btn-ghost", onclick: (e: Event) => { e.preventDefault(); renameSubject(s); } }, tr("Rename", "Cambiar nombre")) : ""),
       ...[...byYear.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([year, ps]) =>
         h("div", { class: "year" }, h("h3", {}, year),
           ...ps
             .sort((a, b) => (a.session ?? "").localeCompare(b.session ?? "") || (a.timezone ?? "").localeCompare(b.timezone ?? "") || (a.paper_number ?? 0) - (b.paper_number ?? 0) || (a.paper_part ?? "").localeCompare(b.paper_part ?? ""))
             .map((p) => {
-              const k = pairKey(p);
-              const pairs = p.kind === "paper" ? ms.get(k) ?? [] : [];
+              const match = p.kind === "paper" ? bestMatch(p, ms.get(examKey(p)) ?? []) : null;
               const flags = [
                 p.kind === "markscheme" ? tr("Markscheme without paper", "Esquema sin examen") : "",
-                p.kind === "paper" && !pairs.length ? tr("No markscheme", "Sin esquema") : "",
+                p.kind === "paper" && !match ? tr("No markscheme", "Sin esquema") : "",
                 dupes.has(p.id) ? `${tr("Duplicate of", "Duplicado de")} ${dupes.get(p.id)!.original_name.split("/").pop()}` : "",
                 p.needs_review ? tr("Check details", "Revisar datos") : "",
               ].filter(Boolean);
-              const row = paperRow(p, pairs[0], flags, p.kind === "prerelease");
+              const row = paperRow(p, match, flags, p.kind === "prerelease");
               if (dupes.has(p.id)) {
                 row.append(h("button", { class: "btn btn-small btn-danger", onclick: async () => {
                   if (!confirm(tr("Delete this copy? The other copy stays.", "¿Eliminar esta copia? La otra se queda."))) return;
@@ -228,13 +225,14 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
   el.replaceChildren(...sections);
 }
 
-function paperRow(p: Paper, ms: Paper | undefined, flags: string[], prerelease = false): HTMLElement {
+function paperRow(p: Paper, ms: Paper | null, flags: string[], prerelease = false): HTMLElement {
   const row = h("div", { class: "paper-row" },
     h("div", {},
       h("a", { href: `#/paper/${p.id}` }, paperLabel(p)),
       ms ? h("a", { class: "ms-link", href: `#/paper/${ms.id}` }, tr("Markscheme", "Esquema")) : "",
       prerelease ? h("span", { class: "badge" }, tr("Pre-release", "Pre-publicación")) : "",
       ...flags.map((f) => h("span", { class: "badge badge-warn" }, f)),
+      p.title?.trim() ? h("div", { class: "small muted" }, paperDetails(p)) : "",
       isOwner() ? h("div", { class: "small muted" }, p.original_name) : "",
     ),
     isOwner() ? h("div", { class: "row" },
@@ -243,6 +241,35 @@ function paperRow(p: Paper, ms: Paper | undefined, flags: string[], prerelease =
     ) : "",
   );
   return row;
+}
+
+/** Owner: your own name for a subject, e.g. "Psychology HL". Everyone sees it, everywhere in the app. */
+function renameSubject(id: string): void {
+  const input = h("input", { name: "name", type: "text", maxlength: 80, value: state.settings.subject_names?.[id] ?? "", placeholder: officialSubjectName(id) });
+  const form = h("form", { method: "dialog", class: "stack" },
+    h("h2", {}, tr("Rename subject", "Cambiar nombre de la asignatura")),
+    field(tr("Name (leave empty for the IB name)", "Nombre (vacío = nombre del IB)"), input),
+    h("div", { class: "row" },
+      h("button", { class: "btn", value: "save" }, tr("Save", "Guardar")),
+      h("button", { class: "btn btn-secondary", value: "cancel" }, tr("Cancel", "Cancelar")),
+    ),
+  );
+  const dialog = h("dialog", {}, form);
+  document.body.append(dialog);
+  dialog.addEventListener("close", async () => {
+    dialog.remove();
+    if (dialog.returnValue !== "save") return;
+    const names = { ...state.settings.subject_names };
+    if (input.value.trim()) names[id] = input.value.trim();
+    else delete names[id];
+    const { error } = await db().from("app_settings").update({ subject_names: names }).eq("id", 1);
+    if (error) return toast(errorText(error), true);
+    state.settings = { ...state.settings, subject_names: names };
+    toast(tr("Saved", "Guardado"));
+    const main = document.getElementById("main");
+    if (main) void libraryView(main);
+  });
+  dialog.showModal();
 }
 
 function field(label: string, input: HTMLElement): HTMLElement {
@@ -257,6 +284,7 @@ function editPaper(p: Paper): void {
   const form = h("form", { method: "dialog", class: "stack" },
     h("h2", {}, tr("Edit details", "Editar datos")),
     h("p", { class: "small muted" }, p.original_name),
+    field(tr("Title (leave empty for the automatic one)", "Título (vacío = automático)"), h("input", { name: "title", type: "text", maxlength: 120, value: p.title ?? "", placeholder: `${subjectName(p.subject)} · ${paperDetails(p)}` })),
     field(tr("Subject", "Asignatura"), select("subject", SUBJECTS.map((s) => [s.id, subjectName(s.id)]), p.subject)),
     field(tr("Level", "Nivel"), select("level", [["HL", "HL"], ["SL", "SL"], ["HL/SL", "HL/SL"]], p.level)),
     field(tr("Year", "Año"), h("input", { name: "year", type: "number", min: 1990, max: 2100, value: p.year ?? "" })),
@@ -287,6 +315,7 @@ function editPaper(p: Paper): void {
         const v = (k: string) => (fd.get(k) as string) || null;
         const kind = v("kind") ?? "paper";
         const update = {
+          title: v("title")?.trim() || null,
           subject: v("subject"),
           level: v("level"),
           year: v("year") ? Number(v("year")) : null,

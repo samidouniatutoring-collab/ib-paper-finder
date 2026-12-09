@@ -1,5 +1,5 @@
 import { COURSES, inCourse } from "../lib/courses";
-import { findPrerelease, loadMyProgress, paperLabel, saveProgress, state, subjectName, type Question } from "../data";
+import { findPrerelease, loadMyProgress, paperTitle, saveProgress, state, subjectName, type Question } from "../data";
 import { tr } from "../i18n";
 import { SUBJECTS, type SubjectId } from "../lib/detect";
 import { formatClock, pickPracticeQuestion, practicePool, type PracticeFilter } from "../lib/practice";
@@ -139,7 +139,7 @@ async function runSession(root: HTMLElement): Promise<void> {
         h("span", { class: "muted small" }, `${tr("Question", "Pregunta")} ${count} · ${left} ${tr("left", "restantes")}`),
         clock,
       ),
-      h("h1", {}, `${subjectName(q.papers!.subject)} · ${paperLabel(q.papers!)} · ${q.page_level ? tr("page", "pág.") + " " + q.start_page : "Q" + q.label}`),
+      h("h1", {}, `${paperTitle(q.papers!)} · ${q.page_level ? tr("page", "pág.") + " " + q.start_page : "Q" + q.label}`),
       h("p", { class: "muted" }, `${q.marks != null ? `${q.marks} ${tr("marks", "puntos")} · ` : ""}${tr("Untimed: the clock shows how long you've taken", "Sin límite: el reloj muestra cuánto llevas")}`),
       pre,
       pages,
