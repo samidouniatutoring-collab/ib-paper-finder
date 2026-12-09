@@ -4,7 +4,8 @@ import { tr } from "../i18n";
 import { bestMatch, examKey, sameExam, SUBJECTS } from "../lib/detect";
 import { couldMatch, findDuplicates } from "../lib/duplicates";
 import { expandFiles, linkMarkscheme, processFiles, reanalyse, redetect, refreshSearchText, type FileResult } from "../processing";
-import { errorText, h, spinner, toast } from "../ui";
+import { groupByPaper } from "../lib/courses";
+import { errorText, h, section, spinner, toast } from "../ui";
 
 export async function libraryView(root: HTMLElement): Promise<void> {
   root.replaceChildren(spinner(tr("Loading library…", "Cargando biblioteca…")));
@@ -191,24 +192,42 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
   const order = [...SUBJECTS.map((s) => s.id as string), ""];
   const sections = order.filter((s) => bySubject.has(s)).map((s) => {
     const list = bySubject.get(s)!;
+    const groups = groupByPaper(list);
+    return section(`library:${s}`, true, "card",
+      [h("strong", {}, s ? subjectName(s) : tr("Unknown subject", "Asignatura desconocida")), h("span", { class: "muted" }, ` · ${list.length}`),
+        s && isOwner() && state.settings.subject_names ? h("button", { class: "btn btn-small btn-ghost", onclick: (e: Event) => { e.preventDefault(); renameSubject(s); } }, tr("Rename", "Cambiar nombre")) : ""],
+      ...groups.map(([paper, files]) => {
+        // Each paper is its own section; files that need a look are counted here so a closed section can't hide them.
+        const check = files.filter((p) => flagsOf(p).length).length;
+        return section(`library:${s}:${paper}`, groups.length === 1, "paper-group",
+          [h("strong", {}, paper), h("span", { class: "muted" }, ` · ${files.length}`),
+            check && isOwner() ? h("span", { class: "badge badge-warn" }, `${check} ${tr("to check", "por revisar")}`) : ""],
+          ...years(files));
+      }),
+    );
+  });
+  el.replaceChildren(...sections);
+
+  function matchOf(p: Paper): Paper | null {
+    return p.kind === "paper" ? bestMatch(p, ms.get(examKey(p)) ?? []) : null;
+  }
+  function flagsOf(p: Paper): string[] {
+    return [
+      p.kind === "markscheme" ? tr("Markscheme without paper", "Esquema sin examen") : "",
+      p.kind === "paper" && !matchOf(p) ? tr("No markscheme", "Sin esquema") : "",
+      dupes.has(p.id) ? `${tr("Duplicate of", "Duplicado de")} ${dupes.get(p.id)!.original_name.split("/").pop()}` : "",
+      p.needs_review ? tr("Check details", "Revisar datos") : "",
+    ].filter(Boolean);
+  }
+  function years(files: Paper[]): HTMLElement[] {
     const byYear = new Map<string, Paper[]>();
-    for (const p of list) byYear.set(String(p.year ?? "?"), [...(byYear.get(String(p.year ?? "?")) ?? []), p]);
-    return h("details", { class: "card", open: list.length < 40 },
-      h("summary", {}, h("strong", {}, s ? subjectName(s) : tr("Unknown subject", "Asignatura desconocida")), h("span", { class: "muted" }, ` · ${list.length}`),
-        s && isOwner() && state.settings.subject_names ? h("button", { class: "btn btn-small btn-ghost", onclick: (e: Event) => { e.preventDefault(); renameSubject(s); } }, tr("Rename", "Cambiar nombre")) : ""),
-      ...[...byYear.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([year, ps]) =>
+    for (const p of files) byYear.set(String(p.year ?? "?"), [...(byYear.get(String(p.year ?? "?")) ?? []), p]);
+    return [...byYear.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([year, ps]) =>
         h("div", { class: "year" }, h("h3", {}, year),
           ...ps
-            .sort((a, b) => (a.session ?? "").localeCompare(b.session ?? "") || (a.timezone ?? "").localeCompare(b.timezone ?? "") || (a.paper_number ?? 0) - (b.paper_number ?? 0) || (a.paper_part ?? "").localeCompare(b.paper_part ?? ""))
+            .sort((a, b) => (a.session ?? "").localeCompare(b.session ?? "") || (a.timezone ?? "").localeCompare(b.timezone ?? ""))
             .map((p) => {
-              const match = p.kind === "paper" ? bestMatch(p, ms.get(examKey(p)) ?? []) : null;
-              const flags = [
-                p.kind === "markscheme" ? tr("Markscheme without paper", "Esquema sin examen") : "",
-                p.kind === "paper" && !match ? tr("No markscheme", "Sin esquema") : "",
-                dupes.has(p.id) ? `${tr("Duplicate of", "Duplicado de")} ${dupes.get(p.id)!.original_name.split("/").pop()}` : "",
-                p.needs_review ? tr("Check details", "Revisar datos") : "",
-              ].filter(Boolean);
-              const row = paperRow(p, match, flags, p.kind === "prerelease");
+              const row = paperRow(p, matchOf(p), flagsOf(p), p.kind === "prerelease");
               if (dupes.has(p.id)) {
                 row.append(h("button", { class: "btn btn-small btn-danger", onclick: async () => {
                   if (!confirm(tr("Delete this copy? The other copy stays.", "¿Eliminar esta copia? La otra se queda."))) return;
@@ -219,10 +238,8 @@ function renderTree(el: HTMLElement, papers: Paper[], dupes: Map<string, Paper>)
               return row;
             }),
         ),
-      ),
-    );
-  });
-  el.replaceChildren(...sections);
+      );
+  }
 }
 
 function paperRow(p: Paper, ms: Paper | null, flags: string[], prerelease = false): HTMLElement {
