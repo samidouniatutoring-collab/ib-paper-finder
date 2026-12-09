@@ -16,6 +16,11 @@ describe("findBundle", () => {
       { start: 7, end: 9, ref: "2224-2021" },
     ]);
   });
+  it("knows the 2026 covers, which say students instead of candidates", () => {
+    const c26 = (ref: string) => cover(ref, "8 May 2026 / 8 mai 2026").replace("candidates", "students");
+    expect(findBundle([licence, c26("2226 – 0733"), qs("2226 – 0733"), licence, c26("2226 – 0736"), qs("2226 – 0736")]).map((p) => [p.start, p.ref])).toEqual([[1, "2226-0733"], [4, "2226-0736"]]);
+    expect(detectPaper("", c26("2226 – 0733"))).toMatchObject({ year: 2026, session: "May", level: "HL/SL", paperNumber: 2, kind: "paper" });
+  });
   it("splits a paper from its markscheme", () => {
     const ms = "8823 – 2015M\nMarking notes\nRemarques pour la notation\nNovember / Novembre / Noviembre de 2023\n5 pages/páginas";
     expect(findBundle([cover("8823 – 2015", "7 November 2023"), qs("8823 – 2015"), ms, "– 2 –\n8823 – 2015M\nnotes"]).map((p) => p.ref)).toEqual(["8823-2015", "8823-2015M"]);

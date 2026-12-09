@@ -221,7 +221,7 @@ export function detectPaper(fileName: string, firstPageText = ""): Detected {
 
 // Only a question paper's cover has these (markschemes have "instructions to examiners").
 const PAPER_COVER =
-  /\b(instructions to candidates|candidate session number|instrucciones para los alumnos|numero de convocatoria del alumno)\b/;
+  /\b(instructions to (?:candidates|students)|candidate session number|student session number|instrucciones para los (?:alumnos|estudiantes)|numero de convocatoria del alumno)\b/;
 
 /**
  * Paper or markscheme, judged only from the PDF's first pages; null when they don't say.

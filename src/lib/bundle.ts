@@ -8,7 +8,8 @@ export interface BundlePart {
   ref: string;
 }
 
-const COVER = /\b(instructions (?:to|for) candidates|instrucciones para los alumnos)\b/;
+// "Instructions to candidates" until 2025, "Instructions to students" from 2026.
+const COVER = /\b(instructions (?:to|for) (?:candidates|students)|instrucciones para los (?:alumnos|estudiantes))\b/;
 const MS_TITLE = /\b(markscheme|mark scheme|marking notes|esquema de calificacion|notas para la correccion)\b/;
 // A text or source booklet belongs to the question paper before it, although it has a cover of its own.
 const BOOKLET = /\b(text booklet|source booklet|resource booklet|cuadernillo de textos)\b/;

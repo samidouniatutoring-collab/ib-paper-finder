@@ -187,10 +187,14 @@ async function addParts(name: string, bytes: ArrayBuffer, hash: string, pages: s
   };
   // Two exams with the same details (covers often don't print the timezone) need you to say which is which.
   const key = (d: Detected) => [d.kind, d.year, d.session, d.timezone, d.paperNumber ?? fallback.paperNumber, d.paperPart, d.level].join("|");
+  // Splitting a part again keeps the page numbers of the original merged file.
+  const again = name.match(/^(.*) \(pages (\d+)-\d+[^)]*\)\.pdf$/i);
+  const base = again?.[1] ?? name.replace(/\.pdf$/i, "");
+  const offset = again ? Number(again[2]) - 1 : 0;
   const results: FileResult[] = [];
   for (let i = 0; i < parts.length; i++) {
     const { start, end, ref } = parts[i];
-    const partName = `${name.replace(/\.pdf$/i, "")} (pages ${start}-${end}${ref ? `, IB ${ref}` : ""}).pdf`;
+    const partName = `${base} (pages ${start + offset}-${end + offset}${ref ? `, IB ${ref}` : ""}).pdf`;
     onStatus?.(`${name}: ${tr("splitting, paper", "dividiendo, examen")} ${i + 1} / ${parts.length}`);
     // Named after the merged file and its pages, so the same part always gets the same fingerprint.
     const partHash = await hashOf(new TextEncoder().encode(`${hash}:${start}-${end}`).buffer as ArrayBuffer);
