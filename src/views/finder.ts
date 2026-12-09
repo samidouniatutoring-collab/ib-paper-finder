@@ -1,7 +1,7 @@
 import { COURSES, groupByPaper, inCourse } from "../lib/courses";
 import { isOwner, loadMyProgress, loadPapers, loadPrereleases, loadSubjectQuestions, paperDetails, paperLabel, type Paper, subjectName, type Progress, type Question } from "../data";
 import { lang, tr } from "../i18n";
-import { bestMatch, sameExam, SUBJECTS, type SubjectId } from "../lib/detect";
+import { caseStudyFor, sameExam, SUBJECTS, type SubjectId } from "../lib/detect";
 import { confidenceHint, matchLabel } from "../lib/tagger";
 import { TOPIC_MAPS, tagId, type Topic } from "../lib/topics";
 import { practiceBar, selection } from "./practice";
@@ -24,7 +24,7 @@ export async function subjectQuestions(subject: string): Promise<Question[]> {
 async function subjectPrereleases(subject: string): Promise<Paper[]> {
   if (!preCache.has(subject)) {
     const list = await loadPrereleases(subject).catch(() => [] as Paper[]);
-    preCache.set(subject, list.map((p) => ({ ...p, paper_number: 1 })));
+    preCache.set(subject, list);
   }
   return preCache.get(subject)!;
 }
@@ -146,7 +146,7 @@ function questionList(qs: Question[], progress: Map<string, Progress>, topics: T
           });
           const hint = tag!.source === "owner" ? "owner" : confidenceHint(tag!.confidence);
           const pr = progress.get(q.id);
-          const statement = q.papers!.paper_number === 1 ? bestMatch(q.papers!, pre) : null;
+          const statement = q.papers!.paper_number === 1 ? caseStudyFor(q.papers!, pre) : null;
           return h("li", { class: "qrow" }, box,
             h("a", { href: `#/q/${q.id}` },
               h("strong", {}, `${paperLabel(q.papers!)} · ${q.page_level ? tr("page", "pág.") + " " + q.start_page : "Q" + q.label}`),
@@ -155,7 +155,7 @@ function questionList(qs: Question[], progress: Map<string, Progress>, topics: T
             // Only you see this: how sure the automatic tagger is that the question is on this topic (not difficulty).
             isOwner() ? h("span", { class: `badge conf-${hint}`, title: tr("How sure the automatic tagging is that this question is on this topic. Not difficulty.", "Seguridad del etiquetado automático de que la pregunta es de este tema. No es la dificultad.") }, tr(matchLabel(hint), matchLabel(hint, true))) : "",
             pr?.done ? h("span", { class: "badge badge-ok" }, pr.score != null ? `✓ ${pr.score}${q.marks ? "/" + q.marks : ""}` : "✓") : "",
-            statement ? h("a", { class: "btn btn-small btn-secondary", href: `#/paper/${statement.id}`, target: "_blank", rel: "noopener" }, tr("Open pre-release statement", "Abrir declaración de pre-publicación")) : "",
+            statement ? h("a", { class: "btn btn-small btn-secondary", href: `#/paper/${statement.id}`, target: "_blank", rel: "noopener" }, tr("Open case study", "Abrir caso de estudio")) : "",
           );
         }))
       : h("p", { class: "muted" }, tr("No questions match.", "Ninguna pregunta coincide.")),

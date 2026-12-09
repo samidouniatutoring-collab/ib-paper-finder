@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectPaperCode, detectPaper, withoutLicencePages, bestMatch, sameExam } from "../src/lib/detect";
+import { detectPaperCode, detectPaper, withoutLicencePages, bestMatch, caseStudyFor, sameExam } from "../src/lib/detect";
 
 describe("detectPaper", () => {
   it("detects pre-release statements as Paper 1", () => {
@@ -178,5 +178,26 @@ describe("shared HL/SL markschemes", () => {
     expect(detectPaperCode("2226 – 0737/0738M")).toMatchObject({ markscheme: true, year: 2026, session: "May" });
     expect(detectPaperCode("2226 – 0737")).toMatchObject({ markscheme: false });
     expect(detectPaper("x_HL.pdf", "2226 – 0737\nEnglish A: language and literature\nHigher level\nPaper 1\nInstructions to candidates").kind).toBe("paper");
+  });
+});
+
+describe("Business case studies", () => {
+  const f = (over = {}) => ({ subject: "business", level: "HL/SL", year: 2025, session: "May", timezone: null as string | null, paper_number: 1, ...over });
+  it("link to Paper 1 in every timezone when they have none, else only their own", () => {
+    const all = f(), tz2 = f({ timezone: "TZ2" });
+    expect(caseStudyFor(f({ timezone: "TZ1" }), [tz2, all])).toBe(all);
+    expect(caseStudyFor(f({ timezone: "TZ2" }), [all, tz2])).toBe(tz2);
+    expect(caseStudyFor(f({ timezone: "TZ1" }), [tz2])).toBeNull();
+    expect(caseStudyFor(f({ level: "HL", timezone: "TZ1" }), [all])).toBe(all);
+    expect(caseStudyFor(f({ session: "November" }), [all])).toBeNull();
+    expect(caseStudyFor(f({ paper_number: 2 }), [all])).toBeNull();
+  });
+  it("are told apart from the Paper 1 that mentions them", () => {
+    const exam = "Business management\nHigher level and standard level\nPaper 1\n2 May 2025\nInstructions to candidates\nA clean copy of the pre-released statement is required for this paper";
+    expect(detectPaper("Business_management_paper_1_TZ1_HLSL.pdf", exam)).toMatchObject({ kind: "paper", level: "HL/SL", paperNumber: 1 });
+    const pre = "Business management\nPre-released statement\nHigher level and standard level\nPaper 1\nMay 2025\nInstructions to candidates";
+    expect(detectPaper("bm.pdf", pre)).toMatchObject({ kind: "prerelease", paperNumber: 1, year: 2025 });
+    expect(detectPaper("Business_management_paper_1_case_study_HLSL.pdf", "Business management\nCase study\nInstructions to candidates")).toMatchObject({ kind: "prerelease" });
+    expect(detectPaper("Business_management_paper_1_case_study_HLSL_markscheme.pdf", "Markscheme\nMay 2025\nPaper 1")).toMatchObject({ kind: "markscheme" });
   });
 });

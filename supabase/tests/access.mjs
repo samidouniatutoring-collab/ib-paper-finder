@@ -64,5 +64,16 @@ expect("students can't rename papers", (await q("authenticated", full, "update p
 expect("students can't rename subjects", (await q("authenticated", full, `update app_settings set subject_names='{"sehs":"x"}' returning id`)).length === 0);
 expect("owner can rename papers and subjects", (await q("authenticated", owner, `update papers set title='English Paper 1' where storage_path='en-hl' returning id`)).length === 1 &&
   (await q("authenticated", owner, `update app_settings set subject_names='{"psychology":"Psychology HL"}' returning id`)).length === 1);
+// Business case study with no timezone: opens with a TZ1 and a TZ2 Paper 1, never with another session's or Paper 2.
+const bm = async (name, level, session, tz, num, kind) => (await db.query(`insert into papers (storage_path, file_hash, original_name, subject, level, year, session, timezone, paper_number, kind) values ($1,$1,$1,'business',$2,2025,$3,$4,$5,$6) returning id`, [name, level, session, tz, num, kind])).rows[0].id;
+const bmP1 = await bm("bm-p1-tz2", "HL/SL", "May", "TZ2", 1, "paper");
+await bm("bm-case", "HL/SL", "May", null, 1, "prerelease");
+await bm("bm-case-nov", "HL/SL", "November", null, 1, "prerelease");
+await bm("bm-case-tz1", "HL/SL", "May", "TZ1", 1, "prerelease");
+await bm("bm-ms-notz", "HL/SL", "May", null, 1, "markscheme");
+const bmQ = (await db.query(`insert into questions (paper_id, number, label, start_page, end_page) values ($1,1,'1',1,2) returning id`, [bmP1])).rows[0].id;
+await db.query(`insert into homework_items (set_id, question_id, position) values ($1,$2,2)`, [set, bmQ]);
+const bmSeen = (await seen(student)).split(",").filter((x) => x.startsWith("bm-")).join();
+expect("homework student gets the case study of his Paper 1 only", bmSeen === "bm-case,bm-p1-tz2", bmSeen);
 console.log(failures ? `${failures} FAILED` : "All Paper Finder access checks passed.");
 if (failures) process.exitCode = 1;
